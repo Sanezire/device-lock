@@ -1,3 +1,4 @@
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using RemoteLock.Core;
@@ -12,13 +13,18 @@ public sealed class DesktopLockController : ILockController, IDisposable
 {
     public const int UnlockedByUser = 42;
 
-    private sealed record Session(IntPtr Desktop, IntPtr Process, int ProcessId);
+    /// <param name="Unlocking">Set by the lock screen when the password was accepted, before it leaves.</param>
+    /// <param name="OutroReady">Set by us once the unlock animation is up and covering the desktop.</param>
+    private sealed record Session(IntPtr Desktop, IntPtr Process, int ProcessId, bool Test,
+        EventWaitHandle Unlocking, EventWaitHandle OutroReady);
 
     private readonly PasswordService _passwords;
     private readonly Dispatcher _ui;
     private readonly Action _fallback;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Session? _session;
+    private BitmapSource? _desktopShot;
+    private OutroWindow? _outro;
 
     public DesktopLockController(PasswordService passwords, Dispatcher ui, Action? fallback = null)
     {
@@ -45,10 +51,24 @@ public sealed class DesktopLockController : ILockController, IDisposable
             if (Status.Locked) return LockOutcome.Success;
             if (Status.WindowsLocked) return LockOutcome.Fail("Windows is already locked.");
 
-            if (LockAppearance.Load(_passwords.Store).Intro) await Task.Run(IntroBackdrop.Capture);
+            CancelOutro();
+            var look = LockAppearance.Load(_passwords.Store);
+            _desktopShot = null;
+            if (look.Intro || look.Outro)
+                await Task.Run(() =>
+                {
+                    using var full = Snapshot.CapturePrimary();
+                    if (full is null) return;
+                    if (look.Intro) IntroBackdrop.Save(full);
+                    if (look.Outro) _desktopShot = Snapshot.ToSource(full);
+                });
             var session = await Task.Run(() => Start(testSeconds));
             if (session is null) return LockOutcome.Fail("The lock screen could not start.");
             _session = session;
+            ThreadPool.RegisterWaitForSingleObject(session.Unlocking, (_, timedOut) =>
+            {
+                if (!timedOut) _ = OnPasswordAcceptedAsync(session);
+            }, null, -1, executeOnlyOnce: true);
             Publish(Status with { Locked = true });
             _ = WatchAsync(session);
             if (testSeconds > 0) _ = ReleaseAfterAsync(session, testSeconds + 10);
@@ -57,14 +77,19 @@ public sealed class DesktopLockController : ILockController, IDisposable
         finally { _gate.Release(); }
     }
 
-    public async Task<LockOutcome> UnlockAsync()
+    public async Task<LockOutcome> UnlockAsync(string? by = null)
     {
         await _gate.WaitAsync();
         try
         {
             if (_session is not { } session) return LockOutcome.Success;
+            // Put the animation up on the normal desktop first, so it is what appears when we switch back.
+            if (by is not null) await PrepareOutroAsync(by);
             if (!Native.SwitchToDefault())
+            {
+                CancelOutro();
                 return LockOutcome.Fail("Windows is showing its own security screen. Sign in on the laptop.");
+            }
             _session = null;
             Native.TerminateProcess(session.Process, UnlockedByUser);
             Close(session);
@@ -79,6 +104,8 @@ public sealed class DesktopLockController : ILockController, IDisposable
         var name = $"RemoteLock-{Guid.NewGuid():N}";
         IntPtr desktop = IntPtr.Zero, process = IntPtr.Zero;
         var shown = false;
+        var unlocking = new EventWaitHandle(false, EventResetMode.ManualReset, $@"Local\{name}-unlocking");
+        var outroReady = new EventWaitHandle(false, EventResetMode.ManualReset, $@"Local\{name}-outro");
         try
         {
             using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, $@"Local\{name}");
@@ -96,7 +123,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
                 }
                 if (Native.WaitForSingleObject(process, 0) == 0) break;
             }
-            if (shown) return new Session(desktop, process, id);
+            if (shown) return new Session(desktop, process, id, testSeconds > 0, unlocking, outroReady);
         }
         catch (Exception e) { Log.Error("Lock screen failed to start", e); }
 
@@ -106,8 +133,45 @@ public sealed class DesktopLockController : ILockController, IDisposable
             Native.CloseHandle(process);
         }
         if (desktop != IntPtr.Zero) Native.CloseDesktop(desktop);
+        unlocking.Dispose();
+        outroReady.Dispose();
         return null;
     }
+
+    private async Task OnPasswordAcceptedAsync(Session session)
+    {
+        try { await PrepareOutroAsync(session.Test ? "TEST LOCK ENDED" : "UNLOCKED WITH PASSWORD"); }
+        finally
+        {
+            // The lock screen waits for this (briefly) before it switches back to the normal desktop.
+            try { session.OutroReady.Set(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    /// <summary>Shows the unlock animation, still covered, on the normal desktop. Never waits more than a second.</summary>
+    private async Task PrepareOutroAsync(string by)
+    {
+        try
+        {
+            var look = LockAppearance.Load(_passwords.Store);
+            if (!look.Outro) return;
+            var shot = _desktopShot;
+            var shown = _ui.InvokeAsync(async () =>
+            {
+                _outro?.Close();
+                var window = new OutroWindow(look, shot, by);
+                window.Closed += (_, _) => { if (_outro == window) _outro = null; };
+                _outro = window;
+                await window.ShowCoveringAsync();
+            }).Task.Unwrap();
+            await Task.WhenAny(shown, Task.Delay(1000));
+        }
+        catch (Exception e) { Log.Error("Unlock animation failed", e); }
+    }
+
+    private void CancelOutro() => _ui.BeginInvoke(() => _outro?.Close());
+
+    public bool OutroShowing => _outro is not null;
 
     private async Task WatchAsync(Session session)
     {
@@ -127,6 +191,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
                 Close(session);
                 if (code != UnlockedByUser)
                 {
+                    CancelOutro();
                     Log.Error($"Lock screen ended unexpectedly (code {code}); locking Windows instead.");
                     _fallback();
                 }
@@ -140,7 +205,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
     private async Task ReleaseAfterAsync(Session session, int seconds)
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
-        if (_session == session) await UnlockAsync();
+        if (_session == session) await UnlockAsync("TEST LOCK ENDED");
     }
 
     private async void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -168,6 +233,8 @@ public sealed class DesktopLockController : ILockController, IDisposable
     {
         Native.CloseHandle(session.Process);
         Native.CloseDesktop(session.Desktop);
+        session.Unlocking.Dispose();
+        session.OutroReady.Dispose();
     }
 
     public void Dispose()

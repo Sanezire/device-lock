@@ -15,7 +15,8 @@ public interface ILockController
     LockStatus Status { get; }
     event Action<LockStatus>? StatusChanged;
     Task<LockOutcome> LockAsync();
-    Task<LockOutcome> UnlockAsync();
+    /// <param name="by">Shown on the unlock animation, such as the phone's name. Null plays none.</param>
+    Task<LockOutcome> UnlockAsync(string? by = null);
 }
 
 /// <summary>Lock state without any UI, for tests and the headless development host.</summary>
@@ -26,7 +27,7 @@ public sealed class SimulatedLockController(bool locked = true) : ILockControlle
 
     public Task<LockOutcome> LockAsync() => Set(Status with { Locked = true });
 
-    public Task<LockOutcome> UnlockAsync() => Status.WindowsLocked
+    public Task<LockOutcome> UnlockAsync(string? by = null) => Status.WindowsLocked
         ? Task.FromResult(LockOutcome.Fail("Windows is locked. Sign in on the laptop."))
         : Set(Status with { Locked = false });
 

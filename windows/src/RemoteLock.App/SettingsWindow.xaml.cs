@@ -40,6 +40,7 @@ public partial class SettingsWindow : Window
         MessageText.Text = appearance.Message;
         IntroSwitch.IsChecked = appearance.Intro;
         SoundSwitch.IsChecked = appearance.Sound;
+        OutroSwitch.IsChecked = appearance.Outro;
         BuildSwatches();
 
         InputBindings.Add(new KeyBinding(new RelayCommand(() => OnLockNow(this, new RoutedEventArgs())), Key.L, ModifierKeys.Control));
@@ -171,6 +172,7 @@ public partial class SettingsWindow : Window
     {
         _store.SetSetting(SettingKeys.IntroEnabled, IntroSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.IntroSound, SoundSwitch.IsChecked == true ? null : "off");
+        _store.SetSetting(SettingKeys.OutroEnabled, OutroSwitch.IsChecked == true ? null : "off");
     }
 
     private void OnChoosePicture(object sender, RoutedEventArgs e)

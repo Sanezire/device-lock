@@ -1,0 +1,67 @@
+<Window x:Class="RemoteLock.App.OutroWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Iraac's Lock" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
+        ShowActivated="False" Width="1280" Height="720" Background="#060607"
+        Foreground="{StaticResource Text}" FontFamily="{StaticResource Display}" UseLayoutRounding="True">
+    <Grid x:Name="Root" ClipToBounds="True">
+        <!-- What the desktop looked like when it was locked; the doors open onto it. -->
+        <Image x:Name="Desktop" Stretch="Fill" />
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition />
+                <RowDefinition />
+            </Grid.RowDefinitions>
+            <Border x:Name="TopDoor" Background="#060607" BorderBrush="{StaticResource Red}" BorderThickness="0,0,0,2">
+                <Border.RenderTransform><TranslateTransform x:Name="TopMove" /></Border.RenderTransform>
+                <Border.CacheMode><BitmapCache /></Border.CacheMode>
+                <Rectangle Fill="{StaticResource GridLines}" />
+            </Border>
+            <Border x:Name="BottomDoor" Grid.Row="1" Background="#060607" BorderBrush="{StaticResource Red}" BorderThickness="0,2,0,0">
+                <Border.RenderTransform><TranslateTransform x:Name="BottomMove" /></Border.RenderTransform>
+                <Border.CacheMode><BitmapCache /></Border.CacheMode>
+                <Rectangle Fill="{StaticResource GridLines}" />
+            </Border>
+        </Grid>
+
+        <Grid x:Name="Seam" Height="60" VerticalAlignment="Center" Opacity="0" IsHitTestVisible="False">
+            <Rectangle Fill="{StaticResource SweepGlow}" />
+            <Rectangle Height="2" Fill="White" />
+        </Grid>
+
+        <StackPanel x:Name="Center" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+            <StackPanel.RenderTransform><ScaleTransform x:Name="ContentScale" /></StackPanel.RenderTransform>
+            <Grid Width="190" Height="210">
+                <Ellipse x:Name="Wave" Width="200" Height="200" Stroke="{StaticResource Red}" StrokeThickness="3" Opacity="0"
+                         RenderTransformOrigin="0.5,0.5" Margin="-5,5,-5,5">
+                    <Ellipse.RenderTransform><ScaleTransform x:Name="WaveScale" ScaleX="0.2" ScaleY="0.2" /></Ellipse.RenderTransform>
+                </Ellipse>
+                <Canvas Width="190" Height="210">
+                    <Path x:Name="RedHex" Data="M95,2 L188,54 L188,156 L95,208 L2,156 L2,54 Z" Fill="{StaticResource Red}" />
+                    <Path x:Name="WhiteHex" Data="M95,4 L186,55 L186,155 L95,206 L4,155 L4,55 Z" Fill="#0B0B0D" Stroke="#F5F5F7" StrokeThickness="3" Opacity="0" />
+                    <Rectangle Canvas.Left="63" Canvas.Top="104" Width="64" Height="46" Stroke="#F5F5F7" StrokeThickness="6" />
+                    <Path Data="M74,104 V86 A21,21 0 0 1 116,86 V104" Stroke="#F5F5F7" StrokeThickness="6">
+                        <Path.RenderTransform>
+                            <TransformGroup>
+                                <RotateTransform x:Name="ShackleTurn" CenterX="74" CenterY="104" />
+                                <TranslateTransform x:Name="ShackleLift" />
+                            </TransformGroup>
+                        </Path.RenderTransform>
+                    </Path>
+                </Canvas>
+            </Grid>
+            <TextBlock x:Name="Granted" Margin="0,26,0,0" HorizontalAlignment="Center" FontSize="14" FontWeight="SemiBold"
+                       Foreground="{StaticResource Red}" Opacity="0">
+                <TextBlock.RenderTransform><TranslateTransform x:Name="GrantedMove" Y="16" /></TextBlock.RenderTransform>
+            </TextBlock>
+            <TextBlock x:Name="Welcome" Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="64" FontWeight="Bold" Opacity="0">
+                <TextBlock.RenderTransform><TranslateTransform x:Name="WelcomeMove" Y="16" /></TextBlock.RenderTransform>
+            </TextBlock>
+            <StackPanel x:Name="Source" Margin="0,18,0,0" HorizontalAlignment="Center" Opacity="0">
+                <TextBlock x:Name="SourceText" HorizontalAlignment="Center" FontSize="14" Foreground="{StaticResource Soft}" />
+                <UniformGrid x:Name="Segments" Rows="1" Columns="8" Width="236" Height="6" Margin="0,10,0,0" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

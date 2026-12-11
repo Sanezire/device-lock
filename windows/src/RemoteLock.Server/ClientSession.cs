@@ -104,7 +104,7 @@ public sealed class ClientSession(
         logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
         try
         {
-            var outcome = await (m.Command == "lock" ? locks.LockAsync() : locks.UnlockAsync());
+            var outcome = await (m.Command == "lock" ? locks.LockAsync() : locks.UnlockAsync($"UNLOCKED FROM {Device.Name.ToUpperInvariant()}"));
             return new(m.Seq, outcome.Ok, outcome.Error);
         }
         catch (Exception e)

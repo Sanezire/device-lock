@@ -11,6 +11,22 @@ namespace RemoteLock.App;
 /// <summary>The child process that lives on the private desktop.</summary>
 public static class LockScreen
 {
+    /// <summary>
+    /// Tells the tray app the password was accepted, so it can put the unlock animation up on the normal
+    /// desktop first. Waits at most 800 ms: if the tray app is stuck, we leave anyway.
+    /// </summary>
+    private static Task WaitForOutroAsync(string desktopName) => Task.Run(() =>
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting($@"Local\{desktopName}-unlocking", out var unlocking)) return;
+            using (unlocking) unlocking.Set();
+            if (EventWaitHandle.TryOpenExisting($@"Local\{desktopName}-outro", out var ready))
+                using (ready) ready.WaitOne(800);
+        }
+        catch (Exception e) { Log.Error("Unlock animation handshake failed", e); }
+    });
+
     public static void Run(Application app, string desktopName, int parentId, int testSeconds)
     {
         var store = AppData.OpenStore();
@@ -22,6 +38,7 @@ public static class LockScreen
         {
             if (finished) return;
             finished = true;
+            if (code == DesktopLockController.UnlockedByUser) await WaitForOutroAsync(desktopName);
             await Native.ReturnToDefaultAsync().ConfigureAwait(true);
             app.Shutdown(code);
         }
@@ -90,7 +107,7 @@ public static class LockScreen
 }
 
 public sealed record LockAppearance(
-    string Message, string Color, string? Image, string Owner, bool Intro, bool Sound, int PairedPhones)
+    string Message, string Color, string? Image, string Owner, bool Intro, bool Sound, int PairedPhones, bool Outro)
 {
     public const string DefaultMessage = "This laptop is locked.";
     public const string DefaultColor = "#060607";
@@ -104,7 +121,40 @@ public sealed record LockAppearance(
         store.GetSetting(SettingKeys.OwnerName) ?? DefaultOwner,
         store.GetSetting(SettingKeys.IntroEnabled) != "off",
         store.GetSetting(SettingKeys.IntroSound) != "off",
-        store.ListDevices().Count);
+        store.ListDevices().Count,
+        store.GetSetting(SettingKeys.OutroEnabled) != "off");
+}
+
+/// <summary>Screenshots of the primary screen taken just before locking.</summary>
+public static class Snapshot
+{
+    public static System.Drawing.Bitmap? CapturePrimary()
+    {
+        try
+        {
+            var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+            var full = new System.Drawing.Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(full))
+                g.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
+            return full;
+        }
+        catch (Exception e) { Log.Error("Desktop snapshot failed", e); return null; }
+    }
+
+    /// <summary>A frozen copy usable from any thread. Kept in memory only, never written to disk.</summary>
+    public static BitmapSource ToSource(System.Drawing.Bitmap bitmap)
+    {
+        var rect = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            var source = BitmapSource.Create(bitmap.Width, bitmap.Height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null,
+                data.Scan0, data.Stride * bitmap.Height, data.Stride);
+            source.Freeze();
+            return source;
+        }
+        finally { bitmap.UnlockBits(data); }
+    }
 }
 
 /// <summary>A tiny, already unreadable snapshot of the desktop for the intro's blurred background.</summary>
@@ -113,16 +163,12 @@ public static class IntroBackdrop
     private static string FilePath => Path.Combine(AppData.Folder, "intro-backdrop.png");
 
     /// <summary>Runs in the tray app just before the desktop switch.</summary>
-    public static void Capture()
+    public static void Save(System.Drawing.Bitmap full)
     {
         try
         {
-            var bounds = Forms.Screen.PrimaryScreen!.Bounds;
-            using var full = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
-            using (var g = System.Drawing.Graphics.FromImage(full))
-                g.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
             // Shrink to 160 px wide so nothing on screen is legible, even before blurring.
-            var height = Math.Max(1, bounds.Height * 160 / Math.Max(1, bounds.Width));
+            var height = Math.Max(1, full.Height * 160 / Math.Max(1, full.Width));
             using var small = new System.Drawing.Bitmap(full, new System.Drawing.Size(160, height));
             Directory.CreateDirectory(AppData.Folder);
             small.Save(FilePath, System.Drawing.Imaging.ImageFormat.Png);

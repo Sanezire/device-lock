@@ -21,11 +21,11 @@ public partial class IntroView : UserControl
     private System.Media.SoundPlayer? _sound;
 
     /// <summary>Loads the sound off the UI thread so starting it never stalls the first frames.</summary>
-    public static Task<System.Media.SoundPlayer?> PreloadSound() => Task.Run(() =>
+    public static Task<System.Media.SoundPlayer?> PreloadSound(string name = "lock-crackle.wav") => Task.Run(() =>
     {
         try
         {
-            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("lock-crackle.wav");
+            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
             if (stream is null) return null;
             var player = new System.Media.SoundPlayer(stream);
             player.Load();

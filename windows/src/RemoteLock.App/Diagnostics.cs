@@ -23,6 +23,9 @@ internal static class Diagnostics
         intro.ShowIntro(appearance.Owner, null, sound: null, animate: false);
         Capture(intro, Path.Combine(folder, "intro.png"), 1280, 720);
         Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 640, 780);
+        var outro = new OutroWindow(appearance, null, "UNLOCKED FROM INFINIX X6873");
+        outro.ShowStill();
+        Capture(outro, Path.Combine(folder, "unlock.png"), 1280, 720);
 
         var server = Task.Run(() => Server.RemoteLockServer.StartAsync(new Server.ServerOptions
         {
@@ -87,7 +90,8 @@ internal static class Diagnostics
                 Check(Native.InputDesktopName() != Native.DefaultDesktop, "input moved to the private desktop");
                 await Task.Delay(1500);
                 Check(locks.Status.Locked, "stays locked");
-                Check((await locks.UnlockAsync()).Ok, "unlock");
+                Check((await locks.UnlockAsync("UNLOCKED BY SELF TEST")).Ok, "unlock");
+                Check(locks.OutroShowing, "unlock animation shown");
                 Check(Native.InputDesktopName() == Native.DefaultDesktop, "back on the normal desktop");
                 Check(!fellBack, "no fallback after a normal unlock");
 

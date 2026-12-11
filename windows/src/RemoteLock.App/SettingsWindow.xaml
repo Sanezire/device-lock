@@ -90,8 +90,14 @@
                 </Border>
                 <Border Style="{StaticResource RowLine}">
                     <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="SoundSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Lock sound" />
-                        <TextBlock Text="Lock sound" VerticalAlignment="Center" />
+                        <CheckBox x:Name="OutroSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Unlock animation" />
+                        <TextBlock Text="Unlock animation" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <CheckBox x:Name="SoundSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Sounds" />
+                        <TextBlock Text="Sounds" VerticalAlignment="Center" />
                     </DockPanel>
                 </Border>
 
