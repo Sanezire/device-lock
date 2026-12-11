@@ -48,9 +48,10 @@ public partial class LockWindow : Window
 
     public event Action? Unlocked;
 
-    public void ShowCallNotice(bool live, string owner)
+    public void ShowCallNotice(bool live, bool screen, string owner)
     {
         CallNotice.Owner = owner;
+        CallNotice.Screen = screen;
         CallNotice.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
     }
     /// <summary>Raised when the person presses a key or clicks during the intro.</summary>

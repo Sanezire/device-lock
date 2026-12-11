@@ -97,7 +97,7 @@ public sealed class ClientSession(
     }
 
     private static readonly string[] Commands =
-        ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd"];
+        ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -147,6 +147,9 @@ public sealed class ClientSession(
                     break;
                 case "callIce":
                     if (m.Body is not null) calls?.AddIceCandidate(this, m.Body);
+                    break;
+                case "callView":
+                    if (m.Body is "camera" or "screen") calls?.SetView(this, m.Body);
                     break;
                 case "callEnd":
                     calls?.End(this, "Ended from the phone.");

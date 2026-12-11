@@ -105,10 +105,12 @@ public static class LockScreen
         var callTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         callTimer.Tick += (_, _) =>
         {
-            var live = false;
+            bool live = false, screen = false;
             if (EventWaitHandle.TryOpenExisting(CallService.ActiveEventName, out var call))
                 using (call) live = call.WaitOne(0);
-            windows.ForEach(w => w.ShowCallNotice(live, appearance.Owner));
+            if (live && EventWaitHandle.TryOpenExisting(CallService.ScreenEventName, out var shared))
+                using (shared) screen = shared.WaitOne(0);
+            windows.ForEach(w => w.ShowCallNotice(live, screen, appearance.Owner));
         };
         callTimer.Start();
 

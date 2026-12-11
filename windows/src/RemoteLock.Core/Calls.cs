@@ -11,6 +11,8 @@ public interface ICallService
     /// <summary>An ICE candidate from the phone, as JSON {candidate, sdpMid, sdpMLineIndex}.</summary>
     void AddIceCandidate(ICallPeer peer, string candidateJson);
     void End(ICallPeer peer, string reason);
+    /// <summary>"camera" or "screen".</summary>
+    void SetView(ICallPeer peer, string view);
 }
 
 /// <summary>The phone end of a call, as seen by the laptop.</summary>

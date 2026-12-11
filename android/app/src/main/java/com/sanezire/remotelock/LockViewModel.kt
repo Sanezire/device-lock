@@ -33,6 +33,8 @@ data class CallState(
     val muted: Boolean = false,
     val speaker: Boolean = true,
     val laptopLevel: Float = 0f,
+    /** Viewing the laptop's screen instead of its camera. */
+    val screen: Boolean = false,
 )
 
 data class UiState(
@@ -179,6 +181,13 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         val muted = !(mutable.value.call?.muted ?: return)
         call?.setMuted(muted)
         mutable.update { it.copy(call = it.call?.copy(muted = muted)) }
+    }
+
+    fun showScreen(screen: Boolean) {
+        val current = mutable.value.call ?: return
+        if (current.screen == screen) return
+        request("callView", if (screen) "screen" else "camera")
+        mutable.update { it.copy(call = it.call?.copy(screen = screen)) }
     }
 
     fun toggleSpeaker() {

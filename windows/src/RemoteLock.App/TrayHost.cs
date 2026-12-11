@@ -24,18 +24,18 @@ public sealed class TrayHost : IDisposable
         PhoneSettings = new StoreSettingsService(Store, () => Startup.IsEnabled, Startup.Set, NetworkSummary);
         PhoneSettings.Changed += RaiseChanged;
         Calls = new CallService(Store);
-        Calls.ActiveChanged += active => _app.Dispatcher.BeginInvoke(() => ShowCallBanner(active));
+        Calls.ActiveChanged += (active, screen) => _app.Dispatcher.BeginInvoke(() => ShowCallBanner(active, screen));
     }
 
     public CallService Calls { get; }
     private CallBannerWindow? _banner;
 
-    private void ShowCallBanner(bool active)
+    private void ShowCallBanner(bool active, bool screen)
     {
         _banner?.Close();
         _banner = null;
         if (!active) return;
-        _banner = new CallBannerWindow(LockAppearance.Load(Store).Owner);
+        _banner = new CallBannerWindow(LockAppearance.Load(Store).Owner, screen);
         _banner.Show();
     }
 

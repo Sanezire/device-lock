@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,7 +43,10 @@ import org.webrtc.SurfaceViewRenderer
 
 /** Watching and talking to whoever is at the laptop. */
 @Composable
-fun CallScreen(state: UiState, controller: CallController?, onEnd: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit) {
+fun CallScreen(
+    state: UiState, controller: CallController?, onEnd: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
+    onView: (screen: Boolean) -> Unit,
+) {
     val call = state.call ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.connected) { while (true) { now = System.currentTimeMillis(); delay(500) } }
@@ -57,6 +62,11 @@ fun CallScreen(state: UiState, controller: CallController?, onEnd: () -> Unit, o
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (call.connected) Red else Muted))
                 Text(if (call.connected) "LIVE %02d:%02d".format(seconds / 60, seconds % 60) else "CONNECTING",
                     fontFamily = Chakra, fontSize = 13.sp, letterSpacing = 1.5.sp, color = TextMain)
+            }
+
+            Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ViewTab("CAMERA", selected = !call.screen, Modifier.weight(1f)) { onView(false) }
+                ViewTab("SCREEN", selected = call.screen, Modifier.weight(1f)) { onView(true) }
             }
 
             Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF15161A)), contentAlignment = Alignment.Center) {
@@ -79,7 +89,7 @@ fun CallScreen(state: UiState, controller: CallController?, onEnd: () -> Unit, o
                 if (!call.connected) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Red, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-                        Text("STARTING THE LAPTOP CAMERA", Modifier.padding(top = 12.dp), fontFamily = Chakra,
+                        Text(if (call.screen) "STARTING THE SCREEN VIEW" else "STARTING THE LAPTOP CAMERA", Modifier.padding(top = 12.dp), fontFamily = Chakra,
                             fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
                     }
                 }
@@ -104,6 +114,18 @@ fun CallScreen(state: UiState, controller: CallController?, onEnd: () -> Unit, o
                 CallButton("END", active = true, onEnd, Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun ViewTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(44.dp).background(if (selected) Red else Color.Transparent)
+            .selectable(selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 2.sp,
+            color = if (selected) Color.White else Muted)
     }
 }
 

@@ -234,7 +234,11 @@ await Test("live view signalling: offer, answer, candidates both ways, end", asy
         for (var i = 0; i < 50 && calls.Candidates.Count == 0; i++) await Task.Delay(20);
         Check(calls.Candidates.SequenceEqual(["{\"candidate\":\"c1\"}"]), "phone candidate");
 
-        await phone.Request(d, "callEnd", 4, null);
+        await phone.Request(d, "callView", 4, "screen");
+        for (var i = 0; i < 50 && calls.View != "screen"; i++) await Task.Delay(20);
+        Check(calls.View == "screen", "switch to screen");
+
+        await phone.Request(d, "callEnd", 5, null);
         for (var i = 0; i < 50 && calls.Ended is null; i++) await Task.Delay(20);
         Check(calls.Ended is not null, "end");
         calls.Ended = null;

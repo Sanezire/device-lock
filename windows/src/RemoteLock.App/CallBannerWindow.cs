@@ -7,7 +7,7 @@ namespace RemoteLock.App;
 /// <summary>The call banner on the normal desktop: always on top, never takes focus.</summary>
 public sealed class CallBannerWindow : Window
 {
-    public CallBannerWindow(string owner)
+    public CallBannerWindow(string owner, bool screen)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -18,7 +18,7 @@ public sealed class CallBannerWindow : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         Title = "Live view";
-        Content = new CallBanner { Owner = owner };
+        Content = new CallBanner { Owner = owner, Screen = screen };
         Loaded += (_, _) =>
         {
             var area = Forms.Screen.PrimaryScreen!.WorkingArea;

@@ -15,7 +15,7 @@
             </Viewbox>
             <StackPanel Margin="16,0" VerticalAlignment="Center">
                 <TextBlock x:Name="Headline" FontSize="18" FontWeight="Bold" />
-                <TextBlock Text="This laptop's camera and microphone are live." FontFamily="{StaticResource Body}" FontSize="13"
+                <TextBlock x:Name="Detail" Text="This laptop's camera and microphone are live." FontFamily="{StaticResource Body}" FontSize="13"
                            Foreground="#B4B4BC" Margin="0,2,0,0" />
             </StackPanel>
             <Border BorderBrush="#1FFFFFFF" BorderThickness="1,0,0,0" Padding="16,0,0,0" VerticalAlignment="Stretch">

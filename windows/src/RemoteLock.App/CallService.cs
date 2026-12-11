@@ -16,13 +16,16 @@ namespace RemoteLock.App;
 public sealed class CallService(IStore store) : ICallService, IDisposable
 {
     public const string ActiveEventName = @"Local\RemoteLock-call";
+    /// <summary>Set while the phone is viewing the screen rather than the camera.</summary>
+    public const string ScreenEventName = @"Local\RemoteLock-call-screen";
 
     private readonly Lock _gate = new();
     private readonly EventWaitHandle _active = new(false, EventResetMode.ManualReset, ActiveEventName);
+    private readonly EventWaitHandle _screen = new(false, EventResetMode.ManualReset, ScreenEventName);
     private Call? _call;
 
-    /// <summary>True while a phone is watching and listening; raised from a background thread.</summary>
-    public event Action<bool>? ActiveChanged;
+    /// <summary>Raised from a background thread: (call active, viewing the screen).</summary>
+    public event Action<bool, bool>? ActiveChanged;
 
     public async Task<string> StartAsync(string offerSdp, string deviceName, ICallPeer peer)
     {
@@ -44,8 +47,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             throw new CallRefusedException("The laptop couldn't start the camera and microphone.");
         }
         lock (_gate) _call = call;
+        _screen.Reset();
         _active.Set();
-        ActiveChanged?.Invoke(true);
+        ActiveChanged?.Invoke(true, false);
         Log.Info($"Live view started by {deviceName}");
         return answer;
     }
@@ -76,8 +80,21 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         lock (_gate) idle = _call is null;
         if (!idle) return;
         _active.Reset();
-        ActiveChanged?.Invoke(false);
+        _screen.Reset();
+        ActiveChanged?.Invoke(false, false);
         Log.Info("Live view ended");
+    }
+
+    public void SetView(ICallPeer peer, string view)
+    {
+        Call? call;
+        lock (_gate) call = _call;
+        if (call?.Peer != peer) return;
+        var screen = view == "screen";
+        call.SetView(screen);
+        if (screen) _screen.Set(); else _screen.Reset();
+        ActiveChanged?.Invoke(true, screen);
+        Log.Info($"Live view switched to the {view}");
     }
 
     public void Dispose()
@@ -86,7 +103,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         lock (_gate) { call = _call; _call = null; }
         call?.Close("The laptop app closed.");
         _active.Reset();
+        _screen.Reset();
         _active.Dispose();
+        _screen.Dispose();
     }
 
     private sealed class Call(ICallPeer peer, string deviceName, Action<Call> ended)
@@ -97,6 +116,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         private const double SpeakingLevel = 700;
 
         private readonly RTCPeerConnection _pc = new(new RTCConfiguration());
+        private readonly VpxVideoEncoder _cameraEncoder = new();
+        private ScreenSource? _screenSource;
+        private volatile bool _showScreen;
         private WindowsVideoEndPoint? _video;
         private WindowsAudioEndPoint? _audio;
         private DateTime _remoteSpeakingUntil;
@@ -108,7 +130,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
 
         public async Task<string> AnswerAsync(string offer)
         {
-            _video = new WindowsVideoEndPoint(new VpxVideoEncoder());
+            _video = new WindowsVideoEndPoint(_cameraEncoder);
             _video.RestrictFormats(f => f.Codec == VideoCodecsEnum.VP8);
             if (!await _video.InitialiseVideoSourceDevice())
                 throw new CallRefusedException("The laptop's camera is busy or blocked in Windows privacy settings.");
@@ -119,7 +141,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             _pc.addTrack(new MediaStreamTrack(_video.GetVideoSourceFormats(), MediaStreamStatusEnum.SendOnly));
             _pc.addTrack(new MediaStreamTrack(_audio.GetAudioSourceFormats(), MediaStreamStatusEnum.SendRecv));
 
-            _video.OnVideoSourceEncodedSample += _pc.SendVideo;
+            // One view at a time: camera frames are only sent while the phone is on the camera view.
+            _video.OnVideoSourceEncodedSample += (duration, sample) => { if (!_showScreen) _pc.SendVideo(duration, sample); };
+            _screenSource = new ScreenSource((duration, sample) => { if (_showScreen) _pc.SendVideo(duration, sample); });
             _audio.OnAudioSourceEncodedSample += SendMicrophone;
             _pc.OnVideoFormatsNegotiated += formats => _video.SetVideoSourceFormat(formats.First());
             _pc.OnAudioFormatsNegotiated += formats =>
@@ -158,6 +182,27 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             var answer = _pc.createAnswer(null);
             await _pc.setLocalDescription(answer);
             return answer.sdp;
+        }
+
+        public void SetView(bool screen)
+        {
+            if (screen == _showScreen || _video is null || _screenSource is null) return;
+            _showScreen = screen;
+            try
+            {
+                if (screen)
+                {
+                    _screenSource.Start();
+                    _video.PauseVideo().Wait(2000); // the camera (and its light) turns off while showing the screen
+                }
+                else
+                {
+                    _screenSource.Stop();
+                    _cameraEncoder.ForceKeyFrame(); // the phone needs a full picture to switch back
+                    _video.ResumeVideo().Wait(2000);
+                }
+            }
+            catch (Exception e) { Log.Error("Switching the live view failed", e); }
         }
 
         public void AddIceCandidate(string json)
@@ -208,6 +253,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         {
             if (Interlocked.Exchange(ref _closed, 1) == 1) return;
             if (reason is not null) _ = Peer.SendCallEndedAsync(reason);
+            try { _screenSource?.Dispose(); } catch (Exception e) { Log.Error("Screen capture close failed", e); }
             try { _video?.CloseVideo().Wait(2000); } catch (Exception e) { Log.Error("Camera close failed", e); }
             Log.Info($"Call audio: {_phonePackets} packets from the phone, loudest {_phoneLoudest:0} (of 32767)");
             try { _audio?.Close().Wait(2000); } catch (Exception e) { Log.Error("Audio close failed", e); }
