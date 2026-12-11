@@ -59,12 +59,19 @@ data class PairingInfo(
             }.getOrNull()
         }
 
-        /** The app only ever talks to private network addresses. */
+        /** The app only ever talks to private network addresses or the owner's Tailscale network. */
         fun isLocalIpv4(host: String): Boolean {
             val parts = host.split('.').map { it.toIntOrNull() ?: -1 }
             if (parts.size != 4 || parts.any { it !in 0..255 }) return false
             val (a, b) = parts
-            return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+            return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254) ||
+                isTailnet(host)
+        }
+
+        /** Tailscale's range, 100.64.0.0/10: reachable from any network while Tailscale is on. */
+        fun isTailnet(host: String): Boolean {
+            val parts = host.split('.').map { it.toIntOrNull() ?: -1 }
+            return parts.size == 4 && parts[0] == 100 && parts[1] in 64..127 && parts.drop(2).all { it in 0..255 }
         }
     }
 }

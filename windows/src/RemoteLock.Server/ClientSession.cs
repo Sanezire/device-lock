@@ -43,7 +43,8 @@ public sealed class ClientSession(
             store.TouchDevice(Device.Id, DateTimeOffset.UtcNow);
             registry.Add(this);
             var status = locks.Status;
-            await SendAsync(new ReadyMessage(Device.Id, info.LaptopName, status.Locked, status.WindowsLocked));
+            await SendAsync(new ReadyMessage(Device.Id, info.LaptopName, status.Locked, status.WindowsLocked,
+                LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(4).ToList()));
             // The state may have changed between reading it and registering for pushes.
             if (locks.Status != status) await SendStatusAsync(locks.Status);
 

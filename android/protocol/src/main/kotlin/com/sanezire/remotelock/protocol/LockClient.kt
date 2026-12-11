@@ -67,7 +67,8 @@ data class LaptopSettings(
 }
 
 sealed interface Event {
-    data class Ready(val deviceId: String, val laptopName: String, val status: LockStatus) : Event
+    /** [hosts] are the laptop's current addresses (Wi-Fi and Tailscale), when it sends them. */
+    data class Ready(val deviceId: String, val laptopName: String, val status: LockStatus, val hosts: List<String> = emptyList()) : Event
     data class Status(val status: LockStatus) : Event
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
@@ -145,7 +146,13 @@ class LockClient(
                 heartbeat = timer(daemon = true, initialDelay = 20_000, period = 20_000) {
                     socket.send("{\"type\":\"ping\"}")
                 }
-                onEvent(Event.Ready(m.getString("deviceId"), m.getString("laptopName"), status()))
+                val hosts = m.optJSONArray("hosts")
+                onEvent(
+                    Event.Ready(
+                        m.getString("deviceId"), m.getString("laptopName"), status(),
+                        (0 until (hosts?.length() ?: 0)).map { hosts!!.getString(it) }.filter(PairingInfo::isLocalIpv4),
+                    ),
+                )
             }
             "status" -> onEvent(Event.Status(status()))
             "result" -> onEvent(

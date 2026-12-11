@@ -70,9 +70,9 @@ await Test("pairing token is single use, expires, and dies after bad guesses", (
 
 await Test("only local network addresses are accepted", () => Sync(() =>
 {
-    foreach (var ok in new[] { "127.0.0.1", "192.168.1.9", "10.1.2.3", "172.31.0.1", "::ffff:192.168.0.2", "fe80::1" })
+    foreach (var ok in new[] { "127.0.0.1", "192.168.1.9", "10.1.2.3", "172.31.0.1", "::ffff:192.168.0.2", "fe80::1", "100.101.102.103", "fd7a:115c:a1e0::1" })
         Check(LocalNetwork.IsLocal(IPAddress.Parse(ok)), ok);
-    foreach (var no in new[] { "8.8.8.8", "172.32.0.1", "::ffff:1.1.1.1", "2001:4860::1" })
+    foreach (var no in new[] { "8.8.8.8", "172.32.0.1", "::ffff:1.1.1.1", "2001:4860::1", "100.128.0.1", "100.63.255.255" })
         Check(!LocalNetwork.IsLocal(IPAddress.Parse(no)), no);
 }));
 

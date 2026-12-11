@@ -64,6 +64,8 @@ class ProtocolTest {
         assertNull(PairingInfo.parse("https://example.com"))
         assertNull(PairingInfo.parse("remotelock://pair?v=1"))
         assertNull(PairingInfo.parse(s("pairingUri").replace("192.168.1.20,10.0.0.5", "8.8.8.8")))
+        assertNull(PairingInfo.parse(s("pairingUri").replace("192.168.1.20,10.0.0.5", "100.128.0.1")))
+        assertEquals(listOf("100.101.102.103"), PairingInfo.parse(s("pairingUri").replace("192.168.1.20,10.0.0.5", "100.101.102.103"))!!.hosts)
     }
 
     /** Runs against a real laptop server when PAIRING_URI is set (CI does this). */

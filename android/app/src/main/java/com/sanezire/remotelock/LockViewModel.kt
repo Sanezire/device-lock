@@ -1,6 +1,8 @@
 package com.sanezire.remotelock
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -154,9 +156,13 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         var wait = 1_000L
         while (true) {
             val laptop = repository.load() ?: return
-            // Prefer where the laptop is advertising now; fall back to the addresses from pairing.
+            // Prefer where the laptop is advertising on this Wi-Fi, then the saved Wi-Fi addresses, then Tailscale
+            // (which works from mobile data or another network).
             val here = mutable.value.found.firstOrNull { it.id == laptop.id }
-            val targets = (listOfNotNull(here?.let { it.host to it.port }) + laptop.hosts.map { it to laptop.port }).distinct()
+            // Off Wi-Fi the home addresses can't answer, so try Tailscale first instead of waiting for timeouts.
+            val onWifi = onWifi()
+            val saved = laptop.hosts.sortedBy { PairingInfo.isTailnet(it) == onWifi }
+            val targets = (listOfNotNull(here?.let { it.host to it.port }) + saved.map { it to laptop.port }).distinct()
             var connected = false
             var rejected = false
             for ((host, port) in targets) {
@@ -166,7 +172,9 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                         is Event.Ready -> {
                             connected = true
                             wait = 1_000L
-                            repository.save(laptop.copy(name = event.laptopName, hosts = (listOf(host) + laptop.hosts).distinct().take(4), port = port))
+                            // Keep the address that worked, plus whatever the laptop reports now (e.g. a new Tailscale address).
+                            val hosts = (listOf(host) + event.hosts + laptop.hosts).distinct().take(6)
+                            repository.save(laptop.copy(name = event.laptopName, hosts = hosts, port = port))
                             mutable.update {
                                 it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
                             }
@@ -206,6 +214,12 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
             if (client === connection) client = null
             connection.close()
         }
+    }
+
+    private fun onWifi(): Boolean {
+        val connectivity = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
+        val caps = connectivity?.getNetworkCapabilities(connectivity.activeNetwork) ?: return true
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     override fun onCleared() {

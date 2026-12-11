@@ -52,7 +52,7 @@ public sealed class RemoteLockServer : IAsyncDisposable
     /// <summary>Starts a new pairing window and returns the text to show as a QR code.</summary>
     public string BeginPairing(IEnumerable<string>? hosts = null) => Protocol.PairingUri(
         _store.LaptopId(), Info.LaptopName,
-        hosts ?? LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(3),
+        hosts ?? LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(4),
         Info.Port, Info.Fingerprint, Pairing.Begin());
 
     public void RemoveDevice(string id)

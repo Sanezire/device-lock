@@ -12,35 +12,55 @@ public static class LocalNetwork
     public static IReadOnlyList<LanAddress> Addresses()
     {
         var found = new List<LanAddress>();
+        var tailnet = new List<LanAddress>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (nic.OperationalStatus != OperationalStatus.Up ||
-                nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
             var props = nic.GetIPProperties();
             var gateway = props.GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any));
             foreach (var unicast in props.UnicastAddresses)
             {
                 var ip = unicast.Address;
-                if (ip.AddressFamily != AddressFamily.InterNetwork || !IsLocal(ip) || IPAddress.IsLoopback(ip)) continue;
+                if (ip.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ip)) continue;
                 var index = 0;
                 try { index = props.GetIPv4Properties().Index; } catch (NetworkInformationException) { }
-                found.Add(new(ip, nic.Name, nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211, gateway, index));
+                var address = new LanAddress(ip, nic.Name, nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211, gateway, index);
+                // Tailscale gives every device a stable 100.64.0.0/10 address that works from any network.
+                if (IsTailnet(ip)) tailnet.Add(address with { Interface = "Tailscale" });
+                else if (nic.NetworkInterfaceType != NetworkInterfaceType.Tunnel && IsPrivateLan(ip)) found.Add(address);
             }
         }
         // Virtual adapters (Hyper-V, WSL, VMs) usually have no gateway; skip them when a real one exists.
         var routed = found.Where(a => a.HasGateway).ToList();
-        return (routed.Count > 0 ? routed : found).OrderByDescending(a => a.Wireless).ToList();
+        return (routed.Count > 0 ? routed : found).OrderByDescending(a => a.Wireless).Concat(tailnet).ToList();
     }
 
-    /// <summary>The server refuses anything that did not come from this machine or the local network.</summary>
+    /// <summary>Tailscale's address range (shared CGNAT space, 100.64.0.0/10).</summary>
+    public static bool IsTailnet(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily != AddressFamily.InterNetwork) return false;
+        var b = address.GetAddressBytes();
+        return b[0] == 100 && b[1] is >= 64 and <= 127;
+    }
+
+    private static bool IsPrivateLan(IPAddress address)
+    {
+        var b = address.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) ||
+               (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
+    /// <summary>
+    /// The server refuses anything that did not come from this machine, the local network or the owner's
+    /// Tailscale network. (Who may actually do anything is still decided by the phone's signature.)
+    /// </summary>
     public static bool IsLocal(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         if (IPAddress.IsLoopback(address)) return true;
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
-            return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
-        var b = address.GetAddressBytes();
-        return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) ||
-               (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+            return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal; // Tailscale IPv6 is unique-local too
+        return IsPrivateLan(address) || IsTailnet(address);
     }
 }
