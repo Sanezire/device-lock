@@ -23,6 +23,17 @@ class SoftwareKey : DeviceKey {
         Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(data); sign() }
 }
 
+private fun LinkedBlockingQueue<Event>.next(): Event = poll(15, TimeUnit.SECONDS) ?: error("timed out")
+
+/** Skips ahead to the next event of one type; a closed or refused connection fails the test. */
+private inline fun <reified T : Event> LinkedBlockingQueue<Event>.await(): T {
+    while (true) {
+        val event = next()
+        if (event is T) return event
+        if (event is Event.Closed || event is Event.Rejected) error("unexpected $event")
+    }
+}
+
 class ProtocolTest {
     private val v = JSONObject(File(System.getProperty("vectors")!!).readText())
     private fun s(key: String) = v.getString(key)
@@ -62,14 +73,7 @@ class ProtocolTest {
         val host = info.hosts.first()
         val key = SoftwareKey()
         val events = LinkedBlockingQueue<Event>()
-        fun next(): Event = events.poll(15, TimeUnit.SECONDS) ?: error("timed out")
-        inline fun <reified T : Event> await(): T {
-            while (true) {
-                val event = next()
-                if (event is T) return event
-                if (event is Event.Closed || event is Event.Rejected) error("unexpected $event")
-            }
-        }
+        fun next(): Event = events.next()
         fun connect(credential: Credential, fingerprint: String = info.fingerprint) =
             LockClient(host, info.port, fingerprint, credential, key) { events.add(it) }
 
@@ -78,13 +82,13 @@ class ProtocolTest {
         assertTrue(next() is Event.Closed)
 
         val pairing = connect(Credential.NewPairing(info.token, "JVM test"))
-        val ready = await<Event.Ready>()
+        val ready = events.await<Event.Ready>()
         assertTrue(ready.status.locked)
         pairing.close()
         events.clear()
 
         val client = connect(Credential.Paired(ready.deviceId))
-        await<Event.Ready>()
+        events.await<Event.Ready>()
         val unlock = client.send("unlock")!!
         var unlocked = false
         var accepted = false
@@ -94,7 +98,7 @@ class ProtocolTest {
             else -> error("unexpected $event")
         }
         client.send("lock")
-        assertTrue(await<Event.Status>().status.locked)
+        assertTrue(events.await<Event.Status>().status.locked)
         client.close()
         events.clear()
 
