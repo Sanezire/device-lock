@@ -5,14 +5,18 @@
     <!-- Elements that fade in start at 0.4% opacity, not 0: invisible, but WPF still draws and caches
          them up front, instead of stalling the moment each one first appears. -->
     <Grid x:Name="Root" ClipToBounds="True" Background="Black">
-        <!-- Blurred desktop snapshot, then a near-black veil. -->
-        <!-- The snapshot is only 160 px wide, so stretching it smoothly already blurs it: no live blur needed. -->
-        <Image x:Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-        <Rectangle x:Name="Veil" Fill="#000000" Opacity="0.86" />
-        <Ellipse x:Name="Glow" Width="900" Height="520" Fill="{StaticResource Bloom}" Opacity="0.5" IsHitTestVisible="False" />
-        <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False">
-            <Rectangle.CacheMode><BitmapCache /></Rectangle.CacheMode>
-        </Rectangle>
+        <!-- The background layers are flattened into one picture before the intro starts (Bake), so each
+             frame copies a single image instead of re-blending four full-screen layers. -->
+        <Grid x:Name="Layers">
+            <!-- The snapshot is only 160 px wide, so stretching it smoothly already blurs it. -->
+            <Image x:Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+            <Rectangle Fill="#000000" Opacity="0.86" />
+            <Ellipse Width="900" Height="520" Fill="{StaticResource Bloom}" Opacity="0.5" />
+            <Rectangle Fill="{StaticResource Scanlines}" />
+        </Grid>
+        <Image x:Name="Baked" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" />
+        <!-- The plain snapshot fades out over the baked background, which is the "screen darkening" moment. -->
+        <Image x:Name="Raw" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
         <Grid x:Name="Sweep" Height="40" VerticalAlignment="Top" Opacity="0.004" Margin="0,-20,0,0" IsHitTestVisible="False">
             <Grid.RenderTransform><TranslateTransform x:Name="SweepMove" /></Grid.RenderTransform>
             <Grid.CacheMode><BitmapCache /></Grid.CacheMode>
@@ -30,9 +34,9 @@
                           StrokeDashArray="120 120" StrokeDashOffset="120" />
                     <Path Data="M75,18 L132,51 L132,115 L75,148 L18,115 L18,51 Z" Fill="#1FE8102A" Stroke="#73E8102A" StrokeThickness="1.5" />
                     <Path Data="M48,42 H102 L96,54 H82 V112 H96 L102,124 H48 L54,112 H68 V54 H54 Z" Fill="#F5F5F7" />
-                    <Path x:Name="Bolt" Data="M90,58 L62,92 H76 L64,116 L94,80 H80 Z" Fill="{StaticResource Red}" Stroke="#0A0A0C" StrokeThickness="2" StrokeLineJoin="Round">
-                        <Path.Effect><DropShadowEffect x:Name="BoltGlow" Color="#FF2D46" BlurRadius="16" ShadowDepth="0" Opacity="0" /></Path.Effect>
-                    </Path>
+                    <Path Data="M90,58 L62,92 H76 L64,116 L94,80 H80 Z" Fill="{StaticResource Red}" Stroke="#0A0A0C" StrokeThickness="2" StrokeLineJoin="Round" />
+                    <!-- A bright copy flashes over the bolt (no blur effect, which is costly without a GPU). -->
+                    <Path x:Name="BoltFlash" Data="M90,58 L62,92 H76 L64,116 L94,80 H80 Z" Fill="#FFB3BC" Stroke="#FF2D46" StrokeThickness="3" StrokeLineJoin="Round" Opacity="0" />
                     <Canvas x:Name="Sparks" Opacity="0.004">
                         <Path Data="M144,44 L152,36 L148,32 L157,22" Stroke="{StaticResource Red}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         <Path Data="M6,122 L-2,128 L2,133 L-7,142" Stroke="{StaticResource Red}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
@@ -50,9 +54,12 @@
                         <TranslateTransform x:Name="TitleShake" />
                     </TransformGroup>
                 </Border.RenderTransform>
-                <TextBlock x:Name="Owner" Text="Iraac" FontSize="168" FontWeight="Bold" HorizontalAlignment="Center">
-                    <TextBlock.Effect><DropShadowEffect Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.6" /></TextBlock.Effect>
-                </TextBlock>
+                <!-- Padding leaves room for the glow; the negative margin keeps the layout the same. -->
+                <Border x:Name="TitleArt" Padding="48" Margin="-48">
+                    <TextBlock x:Name="Owner" Text="Iraac" FontSize="168" FontWeight="Bold" HorizontalAlignment="Center">
+                        <TextBlock.Effect><DropShadowEffect Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.6" /></TextBlock.Effect>
+                    </TextBlock>
+                </Border>
             </Border>
 
             <StackPanel x:Name="Subtitle" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Opacity="0.004">

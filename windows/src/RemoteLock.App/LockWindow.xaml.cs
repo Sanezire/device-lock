@@ -38,6 +38,7 @@ public partial class LockWindow : Window
         PreviewMouseDown += (_, _) => { if (IntroShowing) IntroSkipRequested?.Invoke(); };
         Intro.Finished += () =>
         {
+            Root.Visibility = Visibility.Visible;
             Intro.Visibility = Visibility.Collapsed;
             if (_testSeconds > 0) _testEnds = DateTime.UtcNow.AddSeconds(_testSeconds);
             FocusPassword();
@@ -58,6 +59,10 @@ public partial class LockWindow : Window
         Intro.Visibility = Visibility.Visible;
         _introSound = sound;
         if (!animate) { Intro.ShowFinal(); return; }
+        // The lock screen is fully covered until the intro fades, so don't spend frames drawing it.
+        Root.Visibility = Visibility.Hidden;
+        Intro.Revealing += () => Root.Visibility = Visibility.Visible;
+        Intro.Bake();
         ContentRendered += (_, _) => IntroDrawn = true;
         if (IsVisible) Dispatcher.BeginInvoke(() => IntroDrawn = true, DispatcherPriority.ContextIdle);
     }
