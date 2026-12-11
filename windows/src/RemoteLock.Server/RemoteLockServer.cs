@@ -69,7 +69,9 @@ public sealed class RemoteLockServer : IAsyncDisposable
             Port = options.Port,
         };
 
-        var builder = WebApplication.CreateSlimBuilder();
+        // Not the current directory: at sign-in that is System32, and stray config files there must not apply.
+        var builder = WebApplication.CreateSlimBuilder(
+            new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
         builder.Logging.ClearProviders();
         builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning);
         builder.WebHost.UseKestrelHttpsConfiguration();

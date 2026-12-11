@@ -19,6 +19,13 @@ internal static class Diagnostics
 
         Capture(new LockWindow(LockAppearance.Load(store), passwords), Path.Combine(folder, "lock-screen.png"), 1280, 720);
         Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 560, 900);
+
+        var server = Task.Run(() => Server.RemoteLockServer.StartAsync(new Server.ServerOptions
+        {
+            Store = store, Locks = new SimulatedLockController(), Port = 0, Advertise = false,
+        })).GetAwaiter().GetResult();
+        Capture(new PairWindow(server), Path.Combine(folder, "pairing.png"), 420, 560);
+        Task.Run(async () => await server.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));
     }
 
     private static void Capture(Window window, string path, int width, int height)

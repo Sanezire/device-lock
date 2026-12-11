@@ -18,6 +18,8 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="28,22">
                 <TextBlock Style="{StaticResource Heading}" Text="Lock password" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Pressing Windows + L and signing in also releases this lock, so make sure your Windows account has a password or PIN." />
                 <StackPanel x:Name="CurrentRow" Margin="0,0,0,8">
                     <TextBlock Text="Current password or recovery code" />
                     <PasswordBox x:Name="Current" MaxLength="128" />

@@ -48,6 +48,22 @@ jobs:
           Get-ChildItem screenshots
           if ($test.ExitCode -ne 0) { Write-Output "::error::$report"; exit 1 }
           if ($shots.ExitCode -ne 0) { throw "screenshots failed" }
+      - name: Launch the packaged app
+        shell: pwsh
+        run: |
+          $env:REMOTELOCK_DATA = "$PWD\smoke-data"
+          $app = Start-Process "$PWD\publish\RemoteLock.exe" -ArgumentList "--background" -PassThru
+          $listening = $false
+          foreach ($i in 1..30) {
+            Start-Sleep 1
+            if (Get-NetTCPConnection -LocalPort 47850 -State Listen -ErrorAction SilentlyContinue) { $listening = $true; break }
+          }
+          Start-Sleep 3
+          $alive = -not $app.HasExited
+          if ($alive) { $app.Kill() }
+          $log = if (Test-Path smoke-data\remotelock.log) { (Get-Content smoke-data\remotelock.log) -join "%0A" } else { "" }
+          Write-Output "::notice title=App launch::alive=$alive listening=$listening database=$(Test-Path smoke-data\remotelock.db) log=$log"
+          if (-not ($alive -and $listening) -or $log) { Write-Output "::error::app launch failed"; exit 1 }
       - name: mDNS discovery of the Windows server
         run: |
           pip install --quiet zeroconf
