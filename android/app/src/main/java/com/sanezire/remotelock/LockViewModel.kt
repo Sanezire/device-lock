@@ -26,6 +26,15 @@ import kotlinx.coroutines.withContext
 
 enum class Connection { Connecting, Online, Offline, Rejected }
 
+/** Live view and talk with the laptop. */
+data class CallState(
+    val connected: Boolean = false,
+    val startedAt: Long = 0,
+    val muted: Boolean = false,
+    val speaker: Boolean = true,
+    val laptopLevel: Float = 0f,
+)
+
 data class UiState(
     val laptop: SavedLaptop? = null,
     val connection: Connection = Connection.Offline,
@@ -37,6 +46,8 @@ data class UiState(
     /** The laptop settings screen is open. */
     val showSettings: Boolean = false,
     val settings: LaptopSettings? = null,
+    /** Non-null while the call screen is open. */
+    val call: CallState? = null,
 )
 
 class LockViewModel(app: Application) : AndroidViewModel(app) {
@@ -59,6 +70,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onHidden() {
         visible = false
+        endCall(tellLaptop = true)
         discovery.stop()
         if (!mutable.value.pairing) connectionJob?.cancel()
     }
@@ -130,6 +142,63 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         request("getSettings", null)
     }
 
+    // ---- Live view and talk ----
+
+    private var call: CallController? = null
+
+    val callVideo: CallController? get() = call
+
+    /** Call only after the person has confirmed it's them and allowed the microphone. */
+    fun startCall() {
+        if (call != null) return
+        if (mutable.value.connection != Connection.Online) {
+            showMessage("Not connected to the laptop.")
+            return
+        }
+        mutable.update { it.copy(call = CallState(), message = null) }
+        call = CallController(getApplication(), object : CallController.Listener {
+            override fun onOffer(sdp: String) = request("callStart", sdp)
+            override fun onIceCandidate(json: String) = request("callIce", json)
+            override fun onConnected() = mutable.update {
+                it.copy(call = it.call?.copy(connected = true, startedAt = System.currentTimeMillis()))
+            }
+            override fun onFailed(reason: String) = endCall(reason)
+            override fun onLaptopLevel(level: Float) = mutable.update { it.copy(call = it.call?.copy(laptopLevel = level)) }
+        }).also { it.start() }
+    }
+
+    fun endCall(reason: String? = null, tellLaptop: Boolean = true) {
+        val active = call ?: return
+        call = null
+        if (tellLaptop) request("callEnd", null)
+        active.close()
+        mutable.update { it.copy(call = null, message = reason) }
+    }
+
+    fun toggleMute() {
+        val muted = !(mutable.value.call?.muted ?: return)
+        call?.setMuted(muted)
+        mutable.update { it.copy(call = it.call?.copy(muted = muted)) }
+    }
+
+    fun toggleSpeaker() {
+        val speaker = !(mutable.value.call?.speaker ?: return)
+        call?.setSpeaker(speaker)
+        mutable.update { it.copy(call = it.call?.copy(speaker = speaker)) }
+    }
+
+    private fun onCallEvent(event: Event) {
+        when (event) {
+            is Event.CallAnswer -> call?.onAnswer(event.sdp)
+            is Event.CallIce -> call?.onLaptopCandidate(event.candidate)
+            is Event.CallEnded -> endCall(event.reason, tellLaptop = false)
+            is Event.Result -> if (call != null && !event.ok && mutable.value.call?.connected == false) {
+                endCall(event.error ?: "The laptop couldn't start live view.", tellLaptop = false)
+            }
+            else -> {}
+        }
+    }
+
     fun closeSettings() = mutable.update { it.copy(showSettings = false, message = null) }
 
     fun changeSettings(change: JSONObject) = request("setSettings", change.toString())
@@ -180,8 +249,12 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         is Event.Status -> mutable.update { it.copy(status = event.status) }
-                        is Event.Result -> mutable.update { it.copy(busy = false, message = event.error) }
+                        is Event.Result -> {
+                            mutable.update { it.copy(busy = false, message = event.error) }
+                            onCallEvent(event)
+                        }
                         is Event.Settings -> mutable.update { it.copy(settings = event.settings) }
+                        is Event.CallAnswer, is Event.CallIce, is Event.CallEnded -> onCallEvent(event)
                         is Event.Rejected -> rejected = true
                         is Event.Closed -> {}
                     }
@@ -194,6 +267,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false) }
+            endCall("Lost the connection to the laptop.", tellLaptop = false)
             delay(wait)
             wait = (wait * 2).coerceAtMost(10_000L)
         }
@@ -223,6 +297,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        call?.close()
         discovery.stop()
         client?.close()
     }

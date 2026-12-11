@@ -1,6 +1,9 @@
 package com.sanezire.remotelock
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -16,12 +19,25 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.Dashboard
 import com.sanezire.remotelock.ui.RemoteLockTheme
 import com.sanezire.remotelock.ui.SettingsScreen
 
 class MainActivity : FragmentActivity() {
     val model: LockViewModel by viewModels()
+
+    private var afterMicrophone: (() -> Unit)? = null
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) afterMicrophone?.invoke()
+        else model.showMessage("Live view needs the microphone so you can talk to the laptop.")
+        afterMicrophone = null
+    }
+
+    private fun withMicrophone(then: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) then()
+        else { afterMicrophone = then; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+    }
 
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         result.contents?.let(model::pair)
@@ -36,7 +52,16 @@ class MainActivity : FragmentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             RemoteLockTheme {
-                if (state.showSettings && state.laptop != null) {
+                if (state.call != null) {
+                    BackHandler(onBack = { model.endCall() })
+                    CallScreen(
+                        state = state,
+                        controller = model.callVideo,
+                        onEnd = { model.endCall() },
+                        onMute = model::toggleMute,
+                        onSpeaker = model::toggleSpeaker,
+                    )
+                } else if (state.showSettings && state.laptop != null) {
                     BackHandler(onBack = model::closeSettings)
                     SettingsScreen(
                         state = state,
@@ -52,6 +77,7 @@ class MainActivity : FragmentActivity() {
                         onLock = { model.send("lock") },
                         onForget = model::forget,
                         onSettings = { confirmIdentity("Open laptop settings", model::openSettings) },
+                        onLiveView = { confirmIdentity("Start live view") { withMicrophone(model::startCall) } },
                     )
                 }
             }

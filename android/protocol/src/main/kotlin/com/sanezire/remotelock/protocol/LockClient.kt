@@ -47,6 +47,8 @@ data class LaptopSettings(
     val startWithWindows: Boolean?,
     val network: String,
     val phones: List<PhoneEntry>,
+    /** Live view and talk is allowed. */
+    val call: Boolean = true,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -61,6 +63,7 @@ data class LaptopSettings(
                     PhoneEntry(p.getString("id"), p.getString("name"), p.optBoolean("online"),
                         if (p.has("lastSeen") && !p.isNull("lastSeen")) p.getString("lastSeen") else null, p.optBoolean("you"))
                 },
+                o.optBoolean("call", true),
             )
         }
     }
@@ -72,6 +75,10 @@ sealed interface Event {
     data class Status(val status: LockStatus) : Event
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
+    data class CallAnswer(val seq: Long, val sdp: String) : Event
+    /** JSON {candidate, sdpMid, sdpMLineIndex} from the laptop. */
+    data class CallIce(val candidate: String) : Event
+    data class CallEnded(val reason: String) : Event
     /** The laptop refused this phone; retrying will not help. */
     data class Rejected(val code: String, val message: String) : Event
     /** Always the last event. */
@@ -158,6 +165,9 @@ class LockClient(
             "result" -> onEvent(
                 Event.Result(m.getLong("seq"), m.getBoolean("ok"), if (m.has("error")) m.getString("error") else null),
             )
+            "callAnswer" -> onEvent(Event.CallAnswer(m.getLong("seq"), m.getString("sdp")))
+            "callIce" -> onEvent(Event.CallIce(m.getString("candidate")))
+            "callEnded" -> onEvent(Event.CallEnded(m.getString("reason")))
             "settings" -> onEvent(Event.Settings(m.getLong("seq"), LaptopSettings.parse(m.getJSONObject("settings"))))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }

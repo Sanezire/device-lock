@@ -52,6 +52,7 @@ import com.sanezire.remotelock.UiState
 @Composable
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
+    onLiveView: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
@@ -59,7 +60,7 @@ fun Dashboard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView)
         }
     }
 }
@@ -111,6 +112,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 @Composable
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
+    onLiveView: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -152,6 +154,7 @@ private fun Laptop(
         else -> HudButton("LOCK LAPTOP", enabled = status != null && !state.busy && !status.windowsLocked, primary = false, onClick = onLock)
     }
 
+    if (online) HudButton("LIVE VIEW AND TALK", enabled = true, primary = false, onClick = onLiveView)
     if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
 
     var confirming by remember { mutableStateOf(false) }

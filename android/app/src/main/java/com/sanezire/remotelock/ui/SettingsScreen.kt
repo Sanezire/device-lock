@@ -116,6 +116,7 @@ private fun Settings(s: LaptopSettings, onChange: (JSONObject) -> Unit, onRemove
 
     Section("SYSTEM")
     s.startWithWindows?.let { on -> SwitchSetting("Start with Windows", on) { onChange(JSONObject().put("startWithWindows", it)) } }
+    SwitchSetting("Live view from the phone", s.call) { onChange(JSONObject().put("call", it)) }
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Text("Network", color = TextMain, fontSize = 16.sp)
         Text(s.network.ifEmpty { "No network details." }, Modifier.padding(top = 4.dp), color = Muted, fontSize = 14.sp)
