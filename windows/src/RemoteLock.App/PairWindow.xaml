@@ -9,7 +9,7 @@
             <TextBlock x:Name="Kicker" Foreground="{StaticResource Red}" FontSize="12" FontWeight="SemiBold" />
             <TextBlock Text="Pair a phone" FontSize="26" FontWeight="Bold" Margin="0,2,0,0" />
             <TextBlock Style="{StaticResource Note}" FontSize="14" Margin="0,6,0,16"
-                       Text="Join the same Wi-Fi, open RemoteLock on your phone and tap Scan QR code. Don't share a picture of this code." />
+                       Text="Join the same Wi-Fi, open Iraac's Lock on your phone and tap Scan QR code. Don't share a picture of this code." />
 
             <Grid Width="290" Height="290">
                 <Path Data="M0,34 V0 H34" Stroke="{StaticResource Red}" StrokeThickness="3" HorizontalAlignment="Left" VerticalAlignment="Top" />

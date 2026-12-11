@@ -29,7 +29,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         SetResourceReference(StyleProperty, "PageWindow");
         (_store, _passwords, _host) = (store, passwords, host);
-        Spaced.SetText(Brand, "REMOTELOCK");
+        Spaced.SetText(Brand, AppInfo.Name.ToUpperInvariant());
         Spaced.SetText(SecurityHeading, "■ SECURITY");
         Spaced.SetText(ScreenHeading, "■ LOCK SCREEN");
         Spaced.SetText(PhonesHeading, "■ LINKED PHONES");
@@ -104,7 +104,7 @@ public partial class SettingsWindow : Window
         NetworkText.Text = (addresses.Count == 0
                 ? "No local network. The lock and password still work offline."
                 : string.Join("\n", addresses.Select(a => $"{a.Interface}: {a.Address}, port {port}")))
-            + "\nIf your phone can't connect, allow RemoteLock through Windows Firewall on private networks.";
+            + "\nIf your phone can't connect, allow RemoteLock.exe through Windows Firewall on private networks.";
     }
 
     private void BuildSwatches()
@@ -147,7 +147,7 @@ public partial class SettingsWindow : Window
 
     private async void OnTestLock(object sender, RoutedEventArgs e) { if (_host is not null) await _host.LockAsync(30); }
 
-    private void OnPair(object sender, RoutedEventArgs e) => _host?.Pair();
+    private void OnPair(object sender, RoutedEventArgs e) => _host?.Pair(confirmed: true);
 
     private void OnPassword(object sender, RoutedEventArgs e)
     {

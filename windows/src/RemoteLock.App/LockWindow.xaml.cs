@@ -22,7 +22,7 @@ public partial class LockWindow : Window
         InitializeComponent();
         _passwords = passwords;
         _testSeconds = testSeconds;
-        Spaced.SetText(Brand, "REMOTELOCK");
+        Spaced.SetText(Brand, AppInfo.Name.ToUpperInvariant());
         Spaced.SetText(Machine, Environment.MachineName.ToUpperInvariant());
         Spaced.SetText(Restricted, "ACCESS RESTRICTED");
         Message.Text = appearance.Message;

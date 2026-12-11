@@ -73,10 +73,10 @@ private fun ErrorLine(state: UiState) {
 
 @Composable
 private fun Pairing(state: UiState, onScan: () -> Unit) {
-    Label("REMOTELOCK")
+    Label("IRAAC'S LOCK")
     Text("No laptop linked", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, color = TextMain)
     Text(
-        "On the laptop, open RemoteLock and choose Pair a phone. Then scan the code it shows.",
+        "On the laptop, open Iraac's Lock and choose Pair a phone. Then scan the code it shows.",
         color = Muted, fontSize = 15.sp, lineHeight = 22.sp,
     )
 
@@ -158,7 +158,7 @@ private fun Laptop(state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onL
             shape = Cut,
             containerColor = Panel,
             title = { Text("Forget ${laptop.name}?", fontFamily = Chakra, fontWeight = FontWeight.Bold) },
-            text = { Text("You'll need to scan a new code to control it again. Also remove this phone in RemoteLock on the laptop.", color = Soft) },
+            text = { Text("You'll need to scan a new code to control it again. Also remove this phone in Iraac's Lock on the laptop.", color = Soft) },
             confirmButton = { TextButton(onClick = { confirming = false; onForget() }) { Text("FORGET", color = RedText, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
         )

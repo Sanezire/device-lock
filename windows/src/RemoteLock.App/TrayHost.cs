@@ -13,6 +13,7 @@ public sealed class TrayHost : IDisposable
     private readonly Application _app;
     private readonly Forms.NotifyIcon _icon = new();
     private SettingsWindow? _settings;
+    private bool _prompting;
 
     public TrayHost(Application app)
     {
@@ -43,14 +44,19 @@ public sealed class TrayHost : IDisposable
         menu.Items.Add("Pair a phone", null, (_, _) => Pair());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit RemoteLock", null, (_, _) => Quit());
+        menu.Items.Add($"Quit {AppInfo.Name}", null, (_, _) => Quit());
         _icon.ContextMenuStrip = menu;
         _icon.DoubleClick += (_, _) => OpenSettings();
-        _icon.Text = "RemoteLock";
-        _icon.Icon = DrawIcon();
+        _icon.Text = AppInfo.Name;
+        _icon.Icon = LoadIcon();
         _icon.Visible = true;
 
-        Locks.StatusChanged += _ => RaiseChanged();
+        Locks.StatusChanged += status =>
+        {
+            RaiseChanged();
+            // Locking closes settings, so unlocking from the phone doesn't leave them open.
+            if (status.Locked) _app.Dispatcher.BeginInvoke(() => _settings?.Close());
+        };
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
 
         try
@@ -66,7 +72,7 @@ public sealed class TrayHost : IDisposable
             // Local locking keeps working without the server.
             Log.Error("Server failed to start", e);
             ServerError = $"Phones can't connect: {e.Message}";
-            _icon.ShowBalloonTip(5000, "RemoteLock", ServerError, Forms.ToolTipIcon.Warning);
+            _icon.ShowBalloonTip(5000, AppInfo.Name, ServerError, Forms.ToolTipIcon.Warning);
         }
 
         if (openSettings || !Passwords.IsConfigured) OpenSettings();
@@ -81,7 +87,8 @@ public sealed class TrayHost : IDisposable
         if (!Passwords.IsConfigured) OpenSettings();
     }
 
-    public void Pair()
+    /// <param name="confirmed">True when called from the already unlocked settings window.</param>
+    public void Pair(bool confirmed = false)
     {
         if (Server is null) { Dialog.Show(null, "Pairing unavailable", ServerError ?? "The server is still starting."); return; }
         if (!Passwords.IsConfigured)
@@ -91,7 +98,7 @@ public sealed class TrayHost : IDisposable
             return;
         }
         // Registering a phone grants unlock rights, so confirm it is the owner.
-        if (!PasswordPrompt.Confirm(Passwords, "Enter your lock password to add a phone.")) return;
+        if (!confirmed && !PasswordPrompt.Confirm(Passwords, "Enter your lock password to add a phone.")) return;
         new PairWindow(Server).ShowDialog();
         RaiseChanged();
     }
@@ -100,6 +107,16 @@ public sealed class TrayHost : IDisposable
     {
         if (_settings is null)
         {
+            // Settings can remove the password, phones or the startup entry, so they need the owner.
+            if (_prompting) return;
+            _prompting = true;
+            try
+            {
+                if (Passwords.IsConfigured &&
+                    !PasswordPrompt.Confirm(Passwords, $"Enter your lock password to open {AppInfo.Name} settings.")) return;
+            }
+            finally { _prompting = false; }
+            if (_settings is not null) { _settings.Activate(); return; } // opened while the prompt was up
             _settings = new SettingsWindow(this);
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
@@ -118,23 +135,11 @@ public sealed class TrayHost : IDisposable
 
     private void RaiseChanged() => _app.Dispatcher.BeginInvoke(() => Changed?.Invoke());
 
-    private static Drawing.Icon DrawIcon()
+    /// <summary>The red diamond app icon, at the tray's size.</summary>
+    private static Drawing.Icon LoadIcon()
     {
-        using var bitmap = new Drawing.Bitmap(32, 32);
-        using (var g = Drawing.Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var red = new Drawing.SolidBrush(Drawing.Color.FromArgb(0xE8, 0x10, 0x2A));
-            g.FillPolygon(red, new[] { new Drawing.Point(16, 0), new Drawing.Point(32, 16), new Drawing.Point(16, 32), new Drawing.Point(0, 16) });
-            using var white = new Drawing.Pen(Drawing.Color.White, 2.6f);
-            g.DrawArc(white, 11, 7, 10, 11, 180, 180);
-            using var body = new Drawing.SolidBrush(Drawing.Color.White);
-            g.FillRectangle(body, 9, 13, 14, 10);
-        }
-        var handle = bitmap.GetHicon();
-        var icon = (Drawing.Icon)Drawing.Icon.FromHandle(handle).Clone();
-        Native.DestroyIcon(handle);
-        return icon;
+        using var stream = typeof(TrayHost).Assembly.GetManifestResourceStream("app.ico")!;
+        return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     /// <summary>Black and red tray menu.</summary>

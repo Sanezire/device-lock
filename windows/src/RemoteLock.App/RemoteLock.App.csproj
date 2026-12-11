@@ -6,6 +6,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>RemoteLock</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Product>Iraac's Lock</Product>
+    <AssemblyTitle>Iraac's Lock</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
     <!-- WinForms is only used for the tray icon and screen list; keep WPF names unambiguous. -->
@@ -15,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Fonts\*.ttf" />
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="app.ico" />
     <EmbeddedResource Include="Assets\lock-crackle.wav" LogicalName="lock-crackle.wav" Condition="Exists('Assets\lock-crackle.wav')" />
   </ItemGroup>
   <ItemGroup>

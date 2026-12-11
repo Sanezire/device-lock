@@ -66,7 +66,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(pairing = true, message = null) }
         connectionJob = viewModelScope.launch {
             previous?.cancelAndJoin()
-            var problem = "Couldn't reach ${info.laptopName}. Use the same Wi-Fi and allow RemoteLock in Windows Firewall."
+            var problem = "Couldn't reach ${info.laptopName}. Use the same Wi-Fi and allow RemoteLock.exe in Windows Firewall."
             var saved: SavedLaptop? = null
             val credential = Credential.NewPairing(info.token, "${Build.MANUFACTURER} ${Build.MODEL}")
             for (host in info.hosts) {

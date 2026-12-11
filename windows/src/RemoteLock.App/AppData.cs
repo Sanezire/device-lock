@@ -5,6 +5,12 @@ using RemoteLock.Server;
 
 namespace RemoteLock.App;
 
+/// <summary>The name people see. Internal names (data folder, exe, startup entry) stay "RemoteLock" so settings carry over.</summary>
+public static class AppInfo
+{
+    public const string Name = "Iraac's Lock";
+}
+
 public static class AppData
 {
     public static string Folder =>

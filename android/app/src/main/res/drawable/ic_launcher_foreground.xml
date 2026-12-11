@@ -1,0 +1,7 @@
+<!-- Red diamond with a white padlock, inside the adaptive icon safe zone (centre 66 of 108). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#E8102A" android:pathData="M54,22 L86,54 L54,86 L22,54 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.6" android:pathData="M48.5,53 V47.5 a5.5,5.5 0,0 1,11 0 V53" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44.5,53 H63.5 V65 H44.5 Z" />
+</vector>

@@ -40,7 +40,7 @@ public partial class App : Application
         {
             Log.Error("Startup failed", error);
             if (args.FirstOrDefault() != "--lock-screen")
-                MessageBox.Show($"RemoteLock could not start.\n\n{error.Message}", "RemoteLock");
+                MessageBox.Show($"{AppInfo.Name} could not start.\n\n{error.Message}", AppInfo.Name);
             Shutdown(1);
         }
     }
@@ -69,12 +69,12 @@ public partial class App : Application
     private static void ResetPassword()
     {
         var answer = MessageBox.Show(
-            "Remove the lock screen password and all paired phones?", "RemoteLock", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Remove the lock screen password and all paired phones?", AppInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (answer != MessageBoxResult.Yes) return;
         var store = AppData.OpenStore();
         new PasswordService(store).Clear();
         foreach (var device in store.ListDevices()) store.RemoveDevice(device.Id);
-        MessageBox.Show("Done. Restart RemoteLock and set a new password.", "RemoteLock");
+        MessageBox.Show($"Done. Restart {AppInfo.Name} and set a new password.", AppInfo.Name);
     }
 
     protected override void OnExit(ExitEventArgs e)
