@@ -1,0 +1,27 @@
+namespace RemoteLock.Core;
+
+/// <summary>
+/// Live view and talk: the laptop's webcam and microphone go to the phone, the phone's voice plays on the
+/// laptop. The phone never sends video. Signalling travels over the authenticated phone connection.
+/// </summary>
+public interface ICallService
+{
+    /// <summary>Answers the phone's WebRTC offer. Throws <see cref="CallRefusedException"/> when a call can't start.</summary>
+    Task<string> StartAsync(string offerSdp, string deviceName, ICallPeer peer);
+    /// <summary>An ICE candidate from the phone, as JSON {candidate, sdpMid, sdpMLineIndex}.</summary>
+    void AddIceCandidate(ICallPeer peer, string candidateJson);
+    void End(ICallPeer peer, string reason);
+}
+
+/// <summary>The phone end of a call, as seen by the laptop.</summary>
+public interface ICallPeer
+{
+    Task SendIceCandidateAsync(string candidateJson);
+    Task SendCallEndedAsync(string reason);
+}
+
+public sealed class CallRefusedException(string message) : Exception(message);
+
+public sealed record CallAnswerMessage(long Seq, string Sdp, string Type = "callAnswer");
+public sealed record CallIceMessage(string Candidate, string Type = "callIce");
+public sealed record CallEndedMessage(string Reason, string Type = "callEnded");

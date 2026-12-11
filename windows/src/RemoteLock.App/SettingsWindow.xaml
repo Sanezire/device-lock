@@ -120,6 +120,12 @@
                         <TextBlock Text="Start with Windows" VerticalAlignment="Center" />
                     </DockPanel>
                 </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <CheckBox x:Name="CallSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Live view from the phone" />
+                        <TextBlock Text="Live view from the phone" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
                 <Border Style="{StaticResource RowLine}" Padding="14,10">
                     <StackPanel>
                         <TextBlock Text="Network" />

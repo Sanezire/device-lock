@@ -17,6 +17,8 @@ public sealed record ServerOptions
     public PairingService Pairing { get; init; } = new();
     /// <summary>Settings the phone can change; defaults to the store without startup control.</summary>
     public ISettingsService? Settings { get; init; }
+    /// <summary>Live view and talk; null when this host can't do calls.</summary>
+    public ICallService? Calls { get; init; }
     /// <summary>0 picks a free port.</summary>
     public int Port { get; init; } = Protocol.DefaultPort;
     public string LaptopName { get; init; } = Environment.MachineName;
@@ -114,7 +116,7 @@ public sealed class RemoteLockServer : IAsyncDisposable
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var services = context.RequestServices;
             var session = new ClientSession(socket, options.Store, options.Pairing, options.Locks,
-                services.GetRequiredService<SessionRegistry>(), info, services.GetRequiredService<ISettingsService>(),
+                services.GetRequiredService<SessionRegistry>(), info, services.GetRequiredService<ISettingsService>(), options.Calls,
                 services.GetRequiredService<ILogger<ClientSession>>());
             var lifetime = services.GetRequiredService<IHostApplicationLifetime>();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(

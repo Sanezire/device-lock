@@ -23,6 +23,20 @@ public sealed class TrayHost : IDisposable
         Locks = new DesktopLockController(Passwords, app.Dispatcher);
         PhoneSettings = new StoreSettingsService(Store, () => Startup.IsEnabled, Startup.Set, NetworkSummary);
         PhoneSettings.Changed += RaiseChanged;
+        Calls = new CallService(Store);
+        Calls.ActiveChanged += active => _app.Dispatcher.BeginInvoke(() => ShowCallBanner(active));
+    }
+
+    public CallService Calls { get; }
+    private CallBannerWindow? _banner;
+
+    private void ShowCallBanner(bool active)
+    {
+        _banner?.Close();
+        _banner = null;
+        if (!active) return;
+        _banner = new CallBannerWindow(LockAppearance.Load(Store).Owner);
+        _banner.Show();
     }
 
     /// <summary>What a paired phone can see and change. Password and pairing stay on the laptop.</summary>
@@ -76,6 +90,7 @@ public sealed class TrayHost : IDisposable
             {
                 Store = Store, Locks = Locks, Protector = new DpapiProtector(),
                 Settings = PhoneSettings,
+                Calls = Calls,
             });
             Server.Sessions.Changed += RaiseChanged;
         }
@@ -185,6 +200,7 @@ public sealed class TrayHost : IDisposable
     public void Dispose()
     {
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        Calls.Dispose();
         _icon.Visible = false;
         _icon.Dispose();
         Locks.Dispose();

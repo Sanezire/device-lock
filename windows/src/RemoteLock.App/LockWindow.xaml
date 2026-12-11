@@ -83,5 +83,6 @@
         </Grid>
 
         <local:IntroView x:Name="Intro" Visibility="Collapsed" />
+        <local:CallBanner x:Name="CallNotice" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,76,0,0" Visibility="Collapsed" />
     </Grid>
 </Window>

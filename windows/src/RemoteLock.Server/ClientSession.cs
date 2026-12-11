@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ILogger logger)
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -64,6 +64,7 @@ public sealed class ClientSession(
         }
         finally
         {
+            calls?.End(this, "The phone disconnected.");
             registry.Remove(this);
         }
     }
@@ -95,7 +96,8 @@ public sealed class ClientSession(
         return DeviceSignature.Verify(device.PublicKey, payload, m.Signature) ? device : null;
     }
 
-    private static readonly string[] Commands = ["lock", "unlock", "getSettings", "setSettings", "removePhone"];
+    private static readonly string[] Commands =
+        ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -127,6 +129,28 @@ public sealed class ClientSession(
                     await SendAsync(new ResultMessage(m.Seq, error is null, error));
                     await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
                     break;
+                case "callStart":
+                    if (calls is null || m.Body is null)
+                    {
+                        await SendAsync(new ResultMessage(m.Seq, false, "Live view isn't available on this laptop."));
+                        break;
+                    }
+                    try
+                    {
+                        var answer = await calls.StartAsync(m.Body, Device.Name, this);
+                        await SendAsync(new CallAnswerMessage(m.Seq, answer));
+                    }
+                    catch (CallRefusedException refused)
+                    {
+                        await SendAsync(new ResultMessage(m.Seq, false, refused.Message));
+                    }
+                    break;
+                case "callIce":
+                    if (m.Body is not null) calls?.AddIceCandidate(this, m.Body);
+                    break;
+                case "callEnd":
+                    calls?.End(this, "Ended from the phone.");
+                    break;
                 case "removePhone":
                     if (m.Body is { } id && store.GetDevice(id) is not null)
                     {
@@ -154,6 +178,10 @@ public sealed class ClientSession(
             .ToList();
         return settings.Read() with { Phones = phones };
     }
+
+    public Task SendIceCandidateAsync(string candidateJson) => SendAsync(new CallIceMessage(candidateJson));
+
+    public Task SendCallEndedAsync(string reason) => SendAsync(new CallEndedMessage(reason));
 
     public Task SendStatusAsync(LockStatus status) => SendAsync(new StatusMessage(status.Locked, status.WindowsLocked));
 

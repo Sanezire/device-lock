@@ -13,7 +13,8 @@ public static class SettingDefaults
 /// <summary>The settings a paired phone can see and change. Password and pairing stay laptop-only.</summary>
 public sealed record LaptopSettings(
     string OwnerName, string Message, string Background, bool HasPicture,
-    bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones);
+    bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
+    bool Call = true);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -28,6 +29,7 @@ public sealed record SettingsChange
     public bool? Outro { get; init; }
     public bool? Sound { get; init; }
     public bool? StartWithWindows { get; init; }
+    public bool? Call { get; init; }
 }
 
 public interface ISettingsService
@@ -58,7 +60,8 @@ public sealed partial class StoreSettingsService(
         store.GetSetting(SettingKeys.IntroSound) != "off",
         readStartup?.Invoke(),
         network?.Invoke() ?? "",
-        []);
+        [],
+        store.GetSetting(SettingKeys.CallEnabled) != "off");
 
     public string? Apply(SettingsChange change)
     {
@@ -79,6 +82,7 @@ public sealed partial class StoreSettingsService(
             if (!Colour().IsMatch(background)) return "That isn't a colour like #060607.";
             store.SetSetting(SettingKeys.BackgroundColor, background.ToUpperInvariant());
         }
+        if (change.Call is { } call) store.SetSetting(SettingKeys.CallEnabled, call ? null : "off");
         if (change.ClearPicture == true) store.SetSetting(SettingKeys.BackgroundImage, null);
         if (change.Intro is { } intro) store.SetSetting(SettingKeys.IntroEnabled, intro ? null : "off");
         if (change.Outro is { } outro) store.SetSetting(SettingKeys.OutroEnabled, outro ? null : "off");

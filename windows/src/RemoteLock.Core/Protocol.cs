@@ -11,7 +11,7 @@ public static class Protocol
     public const string Path = "/ws";
     public const int DefaultPort = 47850;
     public const string ServiceType = "_remotelock._tcp";
-    public const int MaxMessageBytes = 16 * 1024;
+    public const int MaxMessageBytes = 64 * 1024; // WebRTC offers are a few kilobytes
 
     public static readonly JsonSerializerOptions Json = new()
     {

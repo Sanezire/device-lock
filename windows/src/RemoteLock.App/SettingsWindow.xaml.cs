@@ -56,6 +56,7 @@ public partial class SettingsWindow : Window
         if (!MessageText.IsKeyboardFocusWithin) MessageText.Text = look.Message;
         IntroSwitch.IsChecked = look.Intro;
         OutroSwitch.IsChecked = look.Outro;
+        CallSwitch.IsChecked = _store.GetSetting(SettingKeys.CallEnabled) != "off";
         SoundSwitch.IsChecked = look.Sound;
         if (_host is not null) RunAtSignIn.IsChecked = Startup.IsEnabled;
         BuildSwatches();
@@ -183,6 +184,7 @@ public partial class SettingsWindow : Window
         _store.SetSetting(SettingKeys.IntroEnabled, IntroSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.IntroSound, SoundSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.OutroEnabled, OutroSwitch.IsChecked == true ? null : "off");
+        _store.SetSetting(SettingKeys.CallEnabled, CallSwitch.IsChecked == true ? null : "off");
     }
 
     private void OnChoosePicture(object sender, RoutedEventArgs e)

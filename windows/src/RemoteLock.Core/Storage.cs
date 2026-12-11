@@ -27,6 +27,7 @@ public static class SettingKeys
     public const string IntroEnabled = "intro.enabled";
     public const string IntroSound = "intro.sound";
     public const string OutroEnabled = "outro.enabled";
+    public const string CallEnabled = "call.enabled";
 }
 
 public static class StoreExtensions

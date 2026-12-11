@@ -101,6 +101,17 @@ public static class LockScreen
         };
         foreach (var window in windows) window.Show();
 
+        // The tray app raises this while the phone is watching; show the same banner on the lock screen.
+        var callTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        callTimer.Tick += (_, _) =>
+        {
+            var live = false;
+            if (EventWaitHandle.TryOpenExisting(CallService.ActiveEventName, out var call))
+                using (call) live = call.WaitOne(0);
+            windows.ForEach(w => w.ShowCallNotice(live, appearance.Owner));
+        };
+        callTimer.Start();
+
         var focus = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         focus.Tick += (_, _) =>
         {

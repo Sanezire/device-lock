@@ -94,9 +94,10 @@ await Test("mDNS recognises our queries and ignores junk", () => Sync(() =>
 
 var store = new MemoryStore();
 var locks = new SimulatedLockController(locked: true);
+var calls = new FakeCalls();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test",
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls,
 });
 var phone = new Phone(server);
 
@@ -204,6 +205,43 @@ await Test("a paired phone reads and changes settings, and can remove a phone", 
     await d.Receive();
     await d.Receive();
     Check(store.GetDevice("other") is null, "phone not removed");
+    server.RemoveDevice(id);
+});
+
+await Test("live view signalling: offer, answer, candidates both ways, end", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using (var d = await phone.AuthenticateAsync(id))
+    {
+        await phone.Request(d, "callStart", 1, "refuse");
+        Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "refusal not passed on");
+
+        await phone.Request(d, "callStart", 2, "v=0 offer\r\na=x");
+        var answer = await d.Receive();
+        Check(answer.GetProperty("type").GetString() == "callAnswer" && answer.GetProperty("sdp").GetString() == "v=0 answer", "answer");
+        Check(calls.Offer == "v=0 offer\r\na=x", "offer intact");
+
+        await phone.Request(d, "callIce", 3, "{\"candidate\":\"c1\"}");
+        await calls.Peer!.SendIceCandidateAsync("{\"candidate\":\"c2\"}");
+        var ice = await d.Receive();
+        Check(ice.GetProperty("type").GetString() == "callIce" && ice.GetProperty("candidate").GetString()!.Contains("c2"), "laptop candidate");
+        for (var i = 0; i < 50 && calls.Candidates.Count == 0; i++) await Task.Delay(20);
+        Check(calls.Candidates.SequenceEqual(["{\"candidate\":\"c1\"}"]), "phone candidate");
+
+        await phone.Request(d, "callEnd", 4, null);
+        for (var i = 0; i < 50 && calls.Ended is null; i++) await Task.Delay(20);
+        Check(calls.Ended is not null, "end");
+        calls.Ended = null;
+    }
+    // Dropping the connection also ends the call.
+    for (var i = 0; i < 100 && calls.Ended is null; i++) await Task.Delay(20);
+    Check(calls.Ended is not null, "disconnect ends call");
     server.RemoveDevice(id);
 });
 

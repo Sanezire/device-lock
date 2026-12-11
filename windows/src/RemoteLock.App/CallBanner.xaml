@@ -1,0 +1,29 @@
+<UserControl x:Class="RemoteLock.App.CallBanner"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RemoteLock.App"
+             Foreground="{StaticResource Text}" FontFamily="{StaticResource Display}" IsHitTestVisible="False">
+    <!-- Shown on the laptop whenever the phone is watching and listening, so nobody is recorded unawares. -->
+    <local:CutBorder Cut="14" Background="#EB08080A" BorderBrush="#99FF3B4E" BorderThickness="1" Padding="22,14">
+        <StackPanel Orientation="Horizontal">
+            <Viewbox Width="30" Height="32" VerticalAlignment="Center">
+                <Canvas Width="170" Height="178">
+                    <Canvas.RenderTransform><TranslateTransform X="10" Y="6" /></Canvas.RenderTransform>
+                    <Path Data="M75,4 L144,44 L144,122 L75,162 L6,122 L6,44 Z" Stroke="{StaticResource Red}" StrokeThickness="10" />
+                    <Path Data="M48,42 H102 L96,54 H82 V112 H96 L102,124 H48 L54,112 H68 V54 H54 Z" Fill="#F5F5F7" />
+                </Canvas>
+            </Viewbox>
+            <StackPanel Margin="16,0" VerticalAlignment="Center">
+                <TextBlock x:Name="Headline" FontSize="18" FontWeight="Bold" />
+                <TextBlock Text="This laptop's camera and microphone are live." FontFamily="{StaticResource Body}" FontSize="13"
+                           Foreground="#B4B4BC" Margin="0,2,0,0" />
+            </StackPanel>
+            <Border BorderBrush="#1FFFFFFF" BorderThickness="1,0,0,0" Padding="16,0,0,0" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{StaticResource Red}" />
+                    <TextBlock x:Name="LiveText" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </local:CutBorder>
+</UserControl>

@@ -1,0 +1,210 @@
+using System.Net;
+using System.Text.Json;
+using RemoteLock.Core;
+using SIPSorcery.Net;
+using SIPSorceryMedia.Abstractions;
+using SIPSorceryMedia.Encoders;
+using SIPSorceryMedia.Windows;
+
+namespace RemoteLock.App;
+
+/// <summary>
+/// Live view and talk over WebRTC: webcam and microphone to the phone, the phone's voice to the speakers.
+/// One call at a time. The phone never sends video.
+/// </summary>
+public sealed class CallService(IStore store) : ICallService, IDisposable
+{
+    public const string ActiveEventName = @"Local\RemoteLock-call";
+
+    private readonly Lock _gate = new();
+    private readonly EventWaitHandle _active = new(false, EventResetMode.ManualReset, ActiveEventName);
+    private Call? _call;
+
+    /// <summary>True while a phone is watching and listening; raised from a background thread.</summary>
+    public event Action<bool>? ActiveChanged;
+
+    public async Task<string> StartAsync(string offerSdp, string deviceName, ICallPeer peer)
+    {
+        if (store.GetSetting(SettingKeys.CallEnabled) == "off")
+            throw new CallRefusedException("Live view is turned off in the laptop's settings.");
+
+        Call? previous;
+        lock (_gate) { previous = _call; _call = null; }
+        previous?.Close("Another phone started a call.");
+
+        var call = new Call(peer, deviceName, OnEnded);
+        string answer;
+        try { answer = await call.AnswerAsync(offerSdp); }
+        catch (CallRefusedException) { call.Close(null); throw; }
+        catch (Exception e)
+        {
+            Log.Error("Call failed to start", e);
+            call.Close(null);
+            throw new CallRefusedException("The laptop couldn't start the camera and microphone.");
+        }
+        lock (_gate) _call = call;
+        _active.Set();
+        ActiveChanged?.Invoke(true);
+        Log.Info($"Live view started by {deviceName}");
+        return answer;
+    }
+
+    public void AddIceCandidate(ICallPeer peer, string candidateJson)
+    {
+        Call? call;
+        lock (_gate) call = _call;
+        if (call?.Peer == peer) call.AddIceCandidate(candidateJson);
+    }
+
+    public void End(ICallPeer peer, string reason)
+    {
+        Call? call;
+        lock (_gate)
+        {
+            if (_call?.Peer != peer) return;
+            call = _call;
+            _call = null;
+        }
+        call!.Close(null);
+    }
+
+    private void OnEnded(Call call)
+    {
+        lock (_gate) if (_call == call) _call = null;
+        bool idle;
+        lock (_gate) idle = _call is null;
+        if (!idle) return;
+        _active.Reset();
+        ActiveChanged?.Invoke(false);
+        Log.Info("Live view ended");
+    }
+
+    public void Dispose()
+    {
+        Call? call;
+        lock (_gate) { call = _call; _call = null; }
+        call?.Close("The laptop app closed.");
+        _active.Reset();
+        _active.Dispose();
+    }
+
+    private sealed class Call(ICallPeer peer, string deviceName, Action<Call> ended)
+    {
+        // While the phone's voice is playing, the laptop sends silence instead of its microphone, so you don't
+        // hear yourself echo back from the laptop's speakers (Windows has no built-in echo cancelling here).
+        private static readonly TimeSpan EchoHold = TimeSpan.FromMilliseconds(300);
+        private const double SpeakingLevel = 700;
+
+        private readonly RTCPeerConnection _pc = new(new RTCConfiguration());
+        private WindowsVideoEndPoint? _video;
+        private WindowsAudioEndPoint? _audio;
+        private DateTime _remoteSpeakingUntil;
+        private int _closed;
+
+        public ICallPeer Peer { get; } = peer;
+
+        public async Task<string> AnswerAsync(string offer)
+        {
+            _video = new WindowsVideoEndPoint(new VpxVideoEncoder());
+            _video.RestrictFormats(f => f.Codec == VideoCodecsEnum.VP8);
+            if (!await _video.InitialiseVideoSourceDevice())
+                throw new CallRefusedException("The laptop's camera is busy or blocked in Windows privacy settings.");
+
+            _audio = new WindowsAudioEndPoint(new AudioEncoder());
+            _audio.RestrictFormats(f => f.Codec == AudioCodecsEnum.PCMU); // simple to measure for the echo gate
+
+            _pc.addTrack(new MediaStreamTrack(_video.GetVideoSourceFormats(), MediaStreamStatusEnum.SendOnly));
+            _pc.addTrack(new MediaStreamTrack(_audio.GetAudioSourceFormats(), MediaStreamStatusEnum.SendRecv));
+
+            _video.OnVideoSourceEncodedSample += _pc.SendVideo;
+            _audio.OnAudioSourceEncodedSample += SendMicrophone;
+            _pc.OnVideoFormatsNegotiated += formats => _video.SetVideoSourceFormat(formats.First());
+            _pc.OnAudioFormatsNegotiated += formats =>
+            {
+                _audio.SetAudioSourceFormat(formats.First());
+                _audio.SetAudioSinkFormat(formats.First());
+            };
+            _pc.OnRtpPacketReceived += OnRtp;
+            _pc.onicecandidate += candidate =>
+            {
+                if (candidate is not null) _ = Peer.SendIceCandidateAsync(candidate.toJSON());
+            };
+            _pc.onconnectionstatechange += async state =>
+            {
+                try
+                {
+                    if (state == RTCPeerConnectionState.connected)
+                    {
+                        await _audio.StartAudio();
+                        await _video.StartVideo();
+                    }
+                    else if (state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed)
+                        Close(state == RTCPeerConnectionState.failed ? "The connection to the phone dropped." : null);
+                }
+                catch (Exception e)
+                {
+                    Log.Error("Call media failed", e);
+                    Close("The laptop's camera or microphone stopped.");
+                }
+            };
+
+            var result = _pc.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = offer });
+            if (result != SetDescriptionResultEnum.OK) throw new CallRefusedException($"The phone's call request was invalid ({result}).");
+            var answer = _pc.createAnswer(null);
+            await _pc.setLocalDescription(answer);
+            return answer.sdp;
+        }
+
+        public void AddIceCandidate(string json)
+        {
+            try
+            {
+                var candidate = JsonSerializer.Deserialize<RTCIceCandidateInit>(json,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (candidate?.candidate is { Length: > 0 }) _pc.addIceCandidate(candidate);
+            }
+            catch (Exception e) { Log.Error("Bad ICE candidate from the phone", e); }
+        }
+
+        private void OnRtp(IPEndPoint from, SDPMediaTypesEnum media, RTPPacket packet)
+        {
+            if (media != SDPMediaTypesEnum.audio || _audio is null) return;
+            if (Loudness(packet.Payload) > SpeakingLevel) _remoteSpeakingUntil = DateTime.UtcNow + EchoHold;
+            _audio.GotAudioRtp(from, packet.Header.SyncSource, packet.Header.SequenceNumber, packet.Header.Timestamp,
+                packet.Header.PayloadType, packet.Header.MarkerBit == 1, packet.Payload);
+        }
+
+        private void SendMicrophone(uint duration, byte[] sample)
+        {
+            if (DateTime.UtcNow < _remoteSpeakingUntil) Array.Fill(sample, (byte)0xFF); // μ-law silence
+            _pc.SendAudio(duration, sample);
+        }
+
+        /// <summary>Average loudness of a μ-law (PCMU) payload, on a 0 to 32767 scale.</summary>
+        private static double Loudness(byte[] payload)
+        {
+            if (payload.Length == 0) return 0;
+            long sum = 0;
+            foreach (var b in payload) sum += Math.Abs(MuLaw(b));
+            return (double)sum / payload.Length;
+        }
+
+        private static int MuLaw(byte value)
+        {
+            value = (byte)~value;
+            var magnitude = ((((value & 0x0F) << 3) + 0x84) << ((value >> 4) & 7)) - 0x84;
+            return (value & 0x80) != 0 ? -magnitude : magnitude;
+        }
+
+        public void Close(string? reason)
+        {
+            if (Interlocked.Exchange(ref _closed, 1) == 1) return;
+            if (reason is not null) _ = Peer.SendCallEndedAsync(reason);
+            try { _video?.CloseVideo().Wait(2000); } catch (Exception e) { Log.Error("Camera close failed", e); }
+            try { _audio?.CloseAudio().Wait(2000); } catch (Exception e) { Log.Error("Audio close failed", e); }
+            try { _pc.close(); } catch (Exception e) { Log.Error("Call close failed", e); }
+            ended(this);
+            _ = deviceName;
+        }
+    }
+}
