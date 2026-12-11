@@ -72,27 +72,26 @@ class ProtocolTest {
         val info = PairingInfo.parse(uri!!.trim())!!
         val host = info.hosts.first()
         val key = SoftwareKey()
-        val events = LinkedBlockingQueue<Event>()
-        fun next(): Event = events.next()
-        fun connect(credential: Credential, fingerprint: String = info.fingerprint) =
-            LockClient(host, info.port, fingerprint, credential, key) { events.add(it) }
+        // One queue per connection, so late events from a closed one cannot leak into the next.
+        fun connect(credential: Credential, fingerprint: String = info.fingerprint): Pair<LockClient, LinkedBlockingQueue<Event>> {
+            val events = LinkedBlockingQueue<Event>()
+            return LockClient(host, info.port, fingerprint, credential, key) { events.add(it) } to events
+        }
 
         // A different certificate must never be accepted.
-        connect(Credential.Paired("x"), fingerprint = "AAAA")
-        assertTrue(next() is Event.Closed)
+        assertTrue(connect(Credential.Paired("x"), fingerprint = "AAAA").second.next() is Event.Closed)
 
-        val pairing = connect(Credential.NewPairing(info.token, "JVM test"))
-        val ready = events.await<Event.Ready>()
+        val (pairing, pairingEvents) = connect(Credential.NewPairing(info.token, "JVM test"))
+        val ready = pairingEvents.await<Event.Ready>()
         assertTrue(ready.status.locked)
         pairing.close()
-        events.clear()
 
-        val client = connect(Credential.Paired(ready.deviceId))
+        val (client, events) = connect(Credential.Paired(ready.deviceId))
         events.await<Event.Ready>()
         val unlock = client.send("unlock")!!
         var unlocked = false
         var accepted = false
-        while (!unlocked || !accepted) when (val event = next()) {
+        while (!unlocked || !accepted) when (val event = events.next()) {
             is Event.Status -> unlocked = !event.status.locked
             is Event.Result -> accepted = event.seq == unlock && event.ok
             else -> error("unexpected $event")
@@ -100,11 +99,10 @@ class ProtocolTest {
         client.send("lock")
         assertTrue(events.await<Event.Status>().status.locked)
         client.close()
-        events.clear()
 
         // The token was single use.
-        val again = connect(Credential.NewPairing(info.token, "second"))
-        assertEquals("pairing_failed", (next() as Event.Rejected).code)
+        val (again, againEvents) = connect(Credential.NewPairing(info.token, "second"))
+        assertEquals("pairing_failed", (againEvents.next() as Event.Rejected).code)
         again.close()
     }
 }
