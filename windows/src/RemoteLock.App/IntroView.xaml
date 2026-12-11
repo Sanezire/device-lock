@@ -51,12 +51,9 @@
                         <TranslateTransform x:Name="TitleShake" />
                     </TransformGroup>
                 </Border.RenderTransform>
-                <!-- Padding leaves room for the glow; the negative margin keeps the layout the same. -->
-                <Border x:Name="TitleArt" Padding="48" Margin="-48">
-                    <TextBlock x:Name="Owner" Text="Iraac" FontSize="168" FontWeight="Bold" HorizontalAlignment="Center">
-                        <TextBlock.Effect><DropShadowEffect Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.6" /></TextBlock.Effect>
-                    </TextBlock>
-                </Border>
+                <TextBlock x:Name="Owner" Text="Iraac" FontSize="168" FontWeight="Bold" HorizontalAlignment="Center">
+                    <TextBlock.Effect><DropShadowEffect Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.6" /></TextBlock.Effect>
+                </TextBlock>
             </Border>
 
             <StackPanel x:Name="Subtitle" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Opacity="0.004">

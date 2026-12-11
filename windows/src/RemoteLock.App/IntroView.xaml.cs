@@ -116,8 +116,9 @@ public partial class IntroView : UserControl
     }
 
     /// <summary>
-    /// Flattens the static background into one image and the glowing name into another, once,
-    /// before the animation runs. Call after layout.
+    /// Flattens the static background into one image, once, before the animation runs. Call after layout.
+    /// (The name is not flattened: its BitmapCache already keeps it as one picture, and flattening it
+    /// separately shifted it off-centre.)
     /// </summary>
     public void Bake()
     {
@@ -130,13 +131,6 @@ public partial class IntroView : UserControl
             Baked.Visibility = Visibility.Visible;
             Layers.Visibility = Visibility.Collapsed;
 
-            // Same box as before (the -48 margin stays), now holding a picture of the glowing name.
-            if (Snap(TitleArt, TitleArt.ActualWidth, TitleArt.ActualHeight, dpi) is { } title)
-            {
-                var size = new Size(TitleArt.ActualWidth, TitleArt.ActualHeight);
-                TitleArt.Padding = new Thickness(0);
-                TitleArt.Child = new Image { Source = title, Width = size.Width, Height = size.Height, Stretch = Stretch.Fill };
-            }
         }
         catch (Exception e) { Log.Error("Intro bake failed; drawing live instead", e); }
     }
