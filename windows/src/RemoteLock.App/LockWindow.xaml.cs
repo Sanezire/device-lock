@@ -30,7 +30,7 @@ public partial class LockWindow : Window
         PhoneState.Visibility = phones > 0 ? Visibility.Visible : Visibility.Collapsed;
         Spaced.SetText(Phones, phones == 1 ? "1 PHONE PAIRED" : $"{phones} PHONES PAIRED");
         Apply(appearance);
-        if (passwords is null) Entry.Visibility = Visibility.Collapsed;
+        if (passwords is null) { Entry.Visibility = Visibility.Collapsed; Emblem.Visibility = Visibility.Collapsed; }
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         Tick();

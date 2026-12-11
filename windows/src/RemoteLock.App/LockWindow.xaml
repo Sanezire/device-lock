@@ -42,8 +42,11 @@
                 </StackPanel>
             </StackPanel>
 
+            <!-- Hovering logo above the unlock panel -->
+            <StackPanel Width="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,72,88">
+            <local:LockEmblem x:Name="Emblem" HorizontalAlignment="Center" Margin="0,0,0,-40" />
             <!-- Unlock panel -->
-            <local:CutBorder Width="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,72,88" Cut="18"
+            <local:CutBorder Cut="18"
                              Background="#D10A0A0C" BorderBrush="#8CFF3B4E" BorderThickness="1">
                 <StackPanel>
                     <Rectangle Height="8" Fill="{StaticResource Hazard}" Margin="18,0,0,0" Opacity="0.85" />
@@ -76,6 +79,7 @@
                     </StackPanel>
                 </StackPanel>
             </local:CutBorder>
+            </StackPanel>
         </Grid>
 
         <local:IntroView x:Name="Intro" Visibility="Collapsed" />
