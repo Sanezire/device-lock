@@ -32,10 +32,45 @@ sealed interface Credential {
 
 data class LockStatus(val locked: Boolean, val windowsLocked: Boolean)
 
+data class PhoneEntry(val id: String, val name: String, val online: Boolean, val lastSeen: String?, val you: Boolean)
+
+/** What the laptop lets a paired phone see and change. Password and pairing stay on the laptop. */
+data class LaptopSettings(
+    val ownerName: String,
+    val message: String,
+    val background: String,
+    val hasPicture: Boolean,
+    val intro: Boolean,
+    val outro: Boolean,
+    val sound: Boolean,
+    /** Null when the laptop can't change it. */
+    val startWithWindows: Boolean?,
+    val network: String,
+    val phones: List<PhoneEntry>,
+) {
+    companion object {
+        fun parse(o: JSONObject): LaptopSettings {
+            val phones = o.optJSONArray("phones")
+            return LaptopSettings(
+                o.getString("ownerName"), o.getString("message"), o.getString("background"), o.optBoolean("hasPicture"),
+                o.getBoolean("intro"), o.getBoolean("outro"), o.getBoolean("sound"),
+                if (o.has("startWithWindows") && !o.isNull("startWithWindows")) o.getBoolean("startWithWindows") else null,
+                o.optString("network"),
+                (0 until (phones?.length() ?: 0)).map { i ->
+                    val p = phones!!.getJSONObject(i)
+                    PhoneEntry(p.getString("id"), p.getString("name"), p.optBoolean("online"),
+                        if (p.has("lastSeen") && !p.isNull("lastSeen")) p.getString("lastSeen") else null, p.optBoolean("you"))
+                },
+            )
+        }
+    }
+}
+
 sealed interface Event {
     data class Ready(val deviceId: String, val laptopName: String, val status: LockStatus) : Event
     data class Status(val status: LockStatus) : Event
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
+    data class Settings(val seq: Long, val settings: LaptopSettings) : Event
     /** The laptop refused this phone; retrying will not help. */
     data class Rejected(val code: String, val message: String) : Event
     /** Always the last event. */
@@ -62,7 +97,7 @@ class LockClient(
     )
 
     /** Returns the sequence number to match against [Event.Result], or null when not connected. */
-    fun send(command: String): Long? {
+    fun send(command: String, body: String? = null): Long? {
         val challenge = nonce
         if (!ready || challenge == null) return null
         // Numbers must arrive in increasing order, so numbering and sending happen together.
@@ -70,7 +105,8 @@ class LockClient(
             val seq = sequence.incrementAndGet()
             val message = JSONObject()
                 .put("type", "command").put("command", command).put("seq", seq)
-                .put("signature", sign(Protocol.commandPayload(challenge, seq, command)))
+                .put("signature", sign(Protocol.requestPayload(challenge, seq, command, body)))
+            if (body != null) message.put("body", body)
             return if (socket.send(message.toString())) seq else null
         }
     }
@@ -115,6 +151,7 @@ class LockClient(
             "result" -> onEvent(
                 Event.Result(m.getLong("seq"), m.getBoolean("ok"), if (m.has("error")) m.getString("error") else null),
             )
+            "settings" -> onEvent(Event.Settings(m.getLong("seq"), LaptopSettings.parse(m.getJSONObject("settings"))))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }
     }

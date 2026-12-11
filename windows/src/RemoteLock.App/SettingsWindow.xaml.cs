@@ -11,7 +11,7 @@ namespace RemoteLock.App;
 
 public partial class SettingsWindow : Window
 {
-    private static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
+    private static readonly string[] Backgrounds = SettingDefaults.Backgrounds;
     private readonly TrayHost? _host;
     private readonly IStore _store;
     private readonly PasswordService _passwords;
@@ -50,6 +50,16 @@ public partial class SettingsWindow : Window
 
     private void Refresh()
     {
+        // A paired phone may have changed these.
+        var look = LockAppearance.Load(_store);
+        if (!OwnerText.IsKeyboardFocusWithin) OwnerText.Text = look.Owner;
+        if (!MessageText.IsKeyboardFocusWithin) MessageText.Text = look.Message;
+        IntroSwitch.IsChecked = look.Intro;
+        OutroSwitch.IsChecked = look.Outro;
+        SoundSwitch.IsChecked = look.Sound;
+        if (_host is not null) RunAtSignIn.IsChecked = Startup.IsEnabled;
+        BuildSwatches();
+
         var configured = _passwords.IsConfigured;
         PasswordButton.Content = configured ? "CHANGE" : "SET";
         PasswordButton.Style = (Style)FindResource(configured ? typeof(Button) : "RedButton");

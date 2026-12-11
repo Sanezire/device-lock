@@ -17,7 +17,7 @@ adb shell am instrument -w -e pairing "$(base64 -w0 "$uri")" \
   com.sanezire.remotelock.test/androidx.test.runner.AndroidJUnitRunner | tee "$out"
 
 mkdir -p screenshots
-for name in 1-pairing 2-locked 3-unlocked; do
+for name in 1-pairing 2-locked 3-unlocked 4-settings; do
   adb exec-out run-as com.sanezire.remotelock cat "files/$name.png" > "screenshots/android-$name.png" || true
 done
 grep -q "OK (1 test)" "$out"

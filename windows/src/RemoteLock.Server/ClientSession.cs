@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ILogger logger)
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ILogger logger)
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -52,7 +52,7 @@ public sealed class ClientSession(
                 // Removal on the laptop takes effect even if the socket has not closed yet.
                 if (store.GetDevice(Device.Id) is null) break;
                 if (message.Type == "ping") await SendAsync(new PongMessage());
-                else if (message.Type == "command") await SendAsync(await ExecuteAsync(message));
+                else if (message.Type == "command") await ExecuteAsync(message);
             }
             await CloseAsync();
         }
@@ -94,24 +94,64 @@ public sealed class ClientSession(
         return DeviceSignature.Verify(device.PublicKey, payload, m.Signature) ? device : null;
     }
 
-    private async Task<ResultMessage> ExecuteAsync(ClientMessage m)
+    private static readonly string[] Commands = ["lock", "unlock", "getSettings", "setSettings", "removePhone"];
+
+    private async Task ExecuteAsync(ClientMessage m)
     {
-        if (m.Command is not ("lock" or "unlock") || m.Signature is null || m.Seq <= _lastSeq ||
-            !DeviceSignature.Verify(Device!.PublicKey, Protocol.CommandPayload(_nonce, m.Seq, m.Command), m.Signature))
-            return new(m.Seq, false, "The laptop rejected the command.");
+        if (m.Command is null || !Commands.Contains(m.Command) || m.Signature is null || m.Seq <= _lastSeq ||
+            !DeviceSignature.Verify(Device!.PublicKey, Protocol.RequestPayload(_nonce, m.Seq, m.Command, m.Body), m.Signature))
+        {
+            await SendAsync(new ResultMessage(m.Seq, false, "The laptop rejected the command."));
+            return;
+        }
 
         _lastSeq = m.Seq;
         logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
         try
         {
-            var outcome = await (m.Command == "lock" ? locks.LockAsync() : locks.UnlockAsync($"UNLOCKED FROM {Device.Name.ToUpperInvariant()}"));
-            return new(m.Seq, outcome.Ok, outcome.Error);
+            switch (m.Command)
+            {
+                case "lock":
+                case "unlock":
+                    var outcome = await (m.Command == "lock" ? locks.LockAsync()
+                        : locks.UnlockAsync($"UNLOCKED FROM {Device.Name.ToUpperInvariant()}"));
+                    await SendAsync(new ResultMessage(m.Seq, outcome.Ok, outcome.Error));
+                    break;
+                case "getSettings":
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
+                    break;
+                case "setSettings":
+                    var change = m.Body is null ? null : JsonSerializer.Deserialize<SettingsChange>(m.Body, Protocol.Json);
+                    var error = change is null ? "Nothing to change." : settings.Apply(change);
+                    await SendAsync(new ResultMessage(m.Seq, error is null, error));
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
+                    break;
+                case "removePhone":
+                    if (m.Body is { } id && store.GetDevice(id) is not null)
+                    {
+                        store.RemoveDevice(id);
+                        registry.Disconnect(id); // may be this very phone; the socket then just closes
+                        settings.NotifyPhonesChanged();
+                    }
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
+                    break;
+            }
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not (WebSocketException or OperationCanceledException or ObjectDisposedException))
         {
             logger.LogError(e, "{Command} failed", m.Command);
-            return new(m.Seq, false, "The laptop could not complete that.");
+            await SendAsync(new ResultMessage(m.Seq, false, "The laptop could not complete that."));
         }
+    }
+
+    private LaptopSettings CurrentSettings()
+    {
+        var online = registry.ConnectedDeviceIds;
+        var phones = store.ListDevices()
+            .Select(d => new PhoneView(d.Id, d.Name, online.Contains(d.Id), d.LastSeen, d.Id == Device!.Id))
+            .ToList();
+        return settings.Read() with { Phones = phones };
     }
 
     public Task SendStatusAsync(LockStatus status) => SendAsync(new StatusMessage(status.Locked, status.WindowsLocked));

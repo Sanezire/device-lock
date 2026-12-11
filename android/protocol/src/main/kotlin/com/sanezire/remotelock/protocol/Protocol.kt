@@ -18,6 +18,10 @@ object Protocol {
     fun commandPayload(nonce: String, seq: Long, command: String) =
         "remotelock/1|command|$nonce|$seq|$command"
 
+    /** A command with a body (JSON or an id): the signature covers the exact body text. */
+    fun requestPayload(nonce: String, seq: Long, command: String, body: String?) =
+        if (body == null) commandPayload(nonce, seq, command) else "${commandPayload(nonce, seq, command)}|$body"
+
     fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 }
 

@@ -1,0 +1,97 @@
+using System.Text.RegularExpressions;
+
+namespace RemoteLock.Core;
+
+public static class SettingDefaults
+{
+    public const string Owner = "Iraac";
+    public const string Message = "This laptop is locked.";
+    public const string Background = "#060607";
+    public static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
+}
+
+/// <summary>The settings a paired phone can see and change. Password and pairing stay laptop-only.</summary>
+public sealed record LaptopSettings(
+    string OwnerName, string Message, string Background, bool HasPicture,
+    bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones);
+
+public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
+
+/// <summary>Only the fields that are set change.</summary>
+public sealed record SettingsChange
+{
+    public string? OwnerName { get; init; }
+    public string? Message { get; init; }
+    public string? Background { get; init; }
+    public bool? ClearPicture { get; init; }
+    public bool? Intro { get; init; }
+    public bool? Outro { get; init; }
+    public bool? Sound { get; init; }
+    public bool? StartWithWindows { get; init; }
+}
+
+public interface ISettingsService
+{
+    /// <summary>Everything except the phone list, which the server fills in.</summary>
+    LaptopSettings Read();
+    /// <summary>Returns an error to show, or null when applied.</summary>
+    string? Apply(SettingsChange change);
+    event Action? Changed;
+    void NotifyPhonesChanged();
+}
+
+/// <summary>Settings kept in the store; startup and network details come from the host.</summary>
+public sealed partial class StoreSettingsService(
+    IStore store, Func<bool>? readStartup = null, Action<bool>? writeStartup = null, Func<string>? network = null) : ISettingsService
+{
+    public event Action? Changed;
+
+    public void NotifyPhonesChanged() => Changed?.Invoke();
+
+    public LaptopSettings Read() => new(
+        store.GetSetting(SettingKeys.OwnerName) ?? SettingDefaults.Owner,
+        store.GetSetting(SettingKeys.LockMessage) ?? SettingDefaults.Message,
+        store.GetSetting(SettingKeys.BackgroundColor) is { } c && Colour().IsMatch(c) && c != "#101A2B" ? c : SettingDefaults.Background,
+        store.GetSetting(SettingKeys.BackgroundImage) is not null,
+        store.GetSetting(SettingKeys.IntroEnabled) != "off",
+        store.GetSetting(SettingKeys.OutroEnabled) != "off",
+        store.GetSetting(SettingKeys.IntroSound) != "off",
+        readStartup?.Invoke(),
+        network?.Invoke() ?? "",
+        []);
+
+    public string? Apply(SettingsChange change)
+    {
+        if (change.OwnerName is { } owner)
+        {
+            owner = owner.Trim();
+            if (owner.Length > 24) return "Keep the name to 24 characters.";
+            store.SetSetting(SettingKeys.OwnerName, owner.Length == 0 ? null : owner);
+        }
+        if (change.Message is { } message)
+        {
+            message = message.Trim();
+            if (message.Length > 140) return "Keep the message to 140 characters.";
+            store.SetSetting(SettingKeys.LockMessage, message.Length == 0 ? null : message);
+        }
+        if (change.Background is { } background)
+        {
+            if (!Colour().IsMatch(background)) return "That isn't a colour like #060607.";
+            store.SetSetting(SettingKeys.BackgroundColor, background.ToUpperInvariant());
+        }
+        if (change.ClearPicture == true) store.SetSetting(SettingKeys.BackgroundImage, null);
+        if (change.Intro is { } intro) store.SetSetting(SettingKeys.IntroEnabled, intro ? null : "off");
+        if (change.Outro is { } outro) store.SetSetting(SettingKeys.OutroEnabled, outro ? null : "off");
+        if (change.Sound is { } sound) store.SetSetting(SettingKeys.IntroSound, sound ? null : "off");
+        if (change.StartWithWindows is { } startup)
+        {
+            if (writeStartup is null) return "This laptop can't change its startup setting.";
+            writeStartup(startup);
+        }
+        Changed?.Invoke();
+        return null;
+    }
+
+    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
+    private static partial Regex Colour();
+}

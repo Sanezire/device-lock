@@ -109,9 +109,9 @@ public static class LockScreen
 public sealed record LockAppearance(
     string Message, string Color, string? Image, string Owner, bool Intro, bool Sound, int PairedPhones, bool Outro)
 {
-    public const string DefaultMessage = "This laptop is locked.";
-    public const string DefaultColor = "#060607";
-    public const string DefaultOwner = "Iraac";
+    public const string DefaultMessage = SettingDefaults.Message;
+    public const string DefaultColor = SettingDefaults.Background;
+    public const string DefaultOwner = SettingDefaults.Owner;
 
     public static LockAppearance Load(IStore store) => new(
         store.GetSetting(SettingKeys.LockMessage) ?? DefaultMessage,

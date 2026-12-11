@@ -24,6 +24,7 @@ await Test("payloads and pairing URI match the shared vectors", () => Sync(() =>
     Check(Protocol.AuthPayload(S("nonce"), S("fingerprint"), S("deviceId")) == S("authPayload"), "auth payload");
     Check(Protocol.PairPayload(S("nonce"), S("fingerprint"), S("token"), S("publicKey")) == S("pairPayload"), "pair payload");
     Check(Protocol.CommandPayload(S("nonce"), 7, "unlock") == S("commandPayload"), "command payload");
+    Check(Protocol.RequestPayload(S("nonce"), 8, "setSettings", S("requestBody")) == S("requestPayload"), "request payload");
     Check(Protocol.PairingUri(S("laptopId"), S("laptopName"), ["192.168.1.20", "10.0.0.5"], 47850, S("fingerprint"), S("token")) == S("pairingUri"), "uri");
     Check(DeviceSignature.Verify(S("publicKey"), S("authPayload"), S("authSignature")), "signature vector");
 }));
@@ -167,6 +168,45 @@ await Test("pair, reconnect, unlock, lock, receive pushes", async () =>
     Check(locks.Status.Locked, "removed phone could still unlock");
 });
 
+await Test("a paired phone reads and changes settings, and can remove a phone", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    store.AddDevice(new PairedDevice("other", "Old phone", phone.PublicKey + "x", DateTimeOffset.UtcNow, null));
+    using var d = await phone.AuthenticateAsync(id);
+
+    await phone.Request(d, "getSettings", 1, null);
+    var s = (await d.Receive()).GetProperty("settings");
+    Check(s.GetProperty("ownerName").GetString() == "Iraac" && s.GetProperty("intro").GetBoolean(), "defaults");
+    Check(s.GetProperty("phones").EnumerateArray().Any(p => p.GetProperty("you").GetBoolean() && p.GetProperty("online").GetBoolean()), "phone list");
+
+    await phone.Request(d, "setSettings", 2, "{\"ownerName\":\"Ann\",\"intro\":false,\"background\":\"#3b0710\"}");
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "set ok");
+    s = (await d.Receive()).GetProperty("settings");
+    Check(s.GetProperty("ownerName").GetString() == "Ann" && !s.GetProperty("intro").GetBoolean(), "set applied");
+    Check(store.GetSetting(SettingKeys.BackgroundColor) == "#3B0710", "stored");
+
+    await phone.Request(d, "setSettings", 3, "{\"background\":\"red; drop\"}");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "bad colour accepted");
+    await d.Receive();
+
+    // A body that differs from what was signed is refused.
+    await d.Send(new { type = "command", command = "setSettings", seq = 4, body = "{\"intro\":true}",
+        signature = phone.Sign(Protocol.RequestPayload(d.Nonce, 4, "setSettings", "{\"intro\":false}")) });
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && store.GetSetting(SettingKeys.IntroEnabled) == "off", "tampered body");
+
+    await phone.Request(d, "removePhone", 5, "other");
+    await d.Receive();
+    await d.Receive();
+    Check(store.GetDevice("other") is null, "phone not removed");
+    server.RemoveDevice(id);
+});
+
 await Test("web pages cannot open the socket", async () =>
 {
     using var socket = phone.NewSocket();
@@ -250,6 +290,9 @@ sealed class Phone(RemoteLockServer server)
         type = "pair", token, deviceName = "Test phone", publicKey = PublicKey,
         signature = Sign(Protocol.PairPayload(c.Nonce, server.Info.Fingerprint, token, PublicKey)),
     });
+
+    public Task Request(Connection c, string command, long seq, string? body) =>
+        c.Send(new { type = "command", command, seq, body, signature = Sign(Protocol.RequestPayload(c.Nonce, seq, command, body)) });
 
     public Task Command(Connection c, string command, long seq) =>
         c.Send(new { type = "command", command, seq, signature = Sign(Protocol.CommandPayload(c.Nonce, seq, command)) });

@@ -11,7 +11,7 @@ public static class Protocol
     public const string Path = "/ws";
     public const int DefaultPort = 47850;
     public const string ServiceType = "_remotelock._tcp";
-    public const int MaxMessageBytes = 8 * 1024;
+    public const int MaxMessageBytes = 16 * 1024;
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -27,6 +27,10 @@ public static class Protocol
 
     public static string CommandPayload(string nonce, long seq, string command) =>
         $"remotelock/1|command|{nonce}|{seq}|{command}";
+
+    /// <summary>A command with a body (JSON or an id): the signature covers the exact body text.</summary>
+    public static string RequestPayload(string nonce, long seq, string command, string? body) =>
+        body is null ? CommandPayload(nonce, seq, command) : $"{CommandPayload(nonce, seq, command)}|{body}";
 
     public static string PairingUri(string laptopId, string name, IEnumerable<string> hosts, int port, string fingerprint, string token)
     {
@@ -51,6 +55,7 @@ public sealed record ClientMessage
     public string? PublicKey { get; init; }
     public string? Signature { get; init; }
     public string? Command { get; init; }
+    public string? Body { get; init; }
     public long Seq { get; init; }
 }
 
@@ -60,3 +65,4 @@ public sealed record StatusMessage(bool Locked, bool WindowsLocked, string Type 
 public sealed record ResultMessage(long Seq, bool Ok, string? Error, string Type = "result");
 public sealed record ErrorMessage(string Code, string Message, string Type = "error");
 public sealed record PongMessage(string Type = "pong");
+public sealed record SettingsMessage(long Seq, LaptopSettings Settings, string Type = "settings");

@@ -5,9 +5,12 @@ using RemoteLock.Server;
 string? Arg(string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
 
 var locks = new SimulatedLockController(locked: true);
+var store = new MemoryStore();
+var startup = false;
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = new MemoryStore(),
+    Store = store,
+    Settings = new StoreSettingsService(store, () => startup, value => startup = value, () => "DevHost: test network"),
     Locks = locks,
     Port = int.Parse(Arg("--port") ?? "47850"),
     LaptopName = "DevHost",

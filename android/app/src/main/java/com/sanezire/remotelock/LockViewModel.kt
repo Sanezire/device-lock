@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sanezire.remotelock.protocol.Credential
 import com.sanezire.remotelock.protocol.Event
+import com.sanezire.remotelock.protocol.LaptopSettings
+import org.json.JSONObject
 import com.sanezire.remotelock.protocol.LockClient
 import com.sanezire.remotelock.protocol.LockStatus
 import com.sanezire.remotelock.protocol.PairingInfo
@@ -30,6 +32,9 @@ data class UiState(
     val pairing: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
+    /** The laptop settings screen is open. */
+    val showSettings: Boolean = false,
+    val settings: LaptopSettings? = null,
 )
 
 class LockViewModel(app: Application) : AndroidViewModel(app) {
@@ -100,7 +105,10 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     fun forget() {
         connectionJob?.cancel()
         repository.clear()
-        mutable.update { it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null) }
+        mutable.update {
+            it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null,
+                showSettings = false, settings = null)
+        }
     }
 
     fun send(command: String) {
@@ -113,6 +121,26 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showMessage(text: String) = mutable.update { it.copy(message = text) }
+
+    /** Call only after the person has confirmed it's them. */
+    fun openSettings() {
+        mutable.update { it.copy(showSettings = true, settings = null, message = null) }
+        request("getSettings", null)
+    }
+
+    fun closeSettings() = mutable.update { it.copy(showSettings = false, message = null) }
+
+    fun changeSettings(change: JSONObject) = request("setSettings", change.toString())
+
+    fun removePhone(id: String) = request("removePhone", id)
+
+    private fun request(command: String, body: String?) {
+        val target = client
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) { target?.send(command, body) }
+            if (sent == null) mutable.update { it.copy(message = "Not connected to the laptop.") }
+        }
+    }
 
     private fun restart() {
         val previous = connectionJob
@@ -145,6 +173,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         is Event.Status -> mutable.update { it.copy(status = event.status) }
                         is Event.Result -> mutable.update { it.copy(busy = false, message = event.error) }
+                        is Event.Settings -> mutable.update { it.copy(settings = event.settings) }
                         is Event.Rejected -> rejected = true
                         is Event.Closed -> {}
                     }

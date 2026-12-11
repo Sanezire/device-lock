@@ -3,6 +3,7 @@ package com.sanezire.remotelock
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
@@ -17,6 +18,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.sanezire.remotelock.ui.Dashboard
 import com.sanezire.remotelock.ui.RemoteLockTheme
+import com.sanezire.remotelock.ui.SettingsScreen
 
 class MainActivity : FragmentActivity() {
     val model: LockViewModel by viewModels()
@@ -34,13 +36,24 @@ class MainActivity : FragmentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             RemoteLockTheme {
-                Dashboard(
-                    state = state,
-                    onScan = ::scan,
-                    onUnlock = ::unlock,
-                    onLock = { model.send("lock") },
-                    onForget = model::forget,
-                )
+                if (state.showSettings && state.laptop != null) {
+                    BackHandler(onBack = model::closeSettings)
+                    SettingsScreen(
+                        state = state,
+                        onBack = model::closeSettings,
+                        onChange = model::changeSettings,
+                        onRemovePhone = model::removePhone,
+                    )
+                } else {
+                    Dashboard(
+                        state = state,
+                        onScan = ::scan,
+                        onUnlock = { confirmIdentity("Unlock laptop") { model.send("unlock") } },
+                        onLock = { model.send("lock") },
+                        onForget = model::forget,
+                        onSettings = { confirmIdentity("Open laptop settings", model::openSettings) },
+                    )
+                }
             }
         }
     }
@@ -65,24 +78,23 @@ class MainActivity : FragmentActivity() {
         )
     }
 
-    /** Whoever holds the phone must prove it is theirs before the laptop opens. */
-    private fun unlock() {
+    /** Whoever holds the phone must prove it is theirs before it can unlock or change the laptop. */
+    private fun confirmIdentity(title: String, then: () -> Unit) {
         val allowed = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         when (BiometricManager.from(this).canAuthenticate(allowed)) {
             BiometricManager.BIOMETRIC_SUCCESS -> {
                 val callback = object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
-                        model.send("unlock")
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = then()
                 }
                 BiometricPrompt(this, ContextCompat.getMainExecutor(this), callback).authenticate(
                     BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Unlock laptop")
+                        .setTitle(title)
                         .setAllowedAuthenticators(allowed)
                         .build(),
                 )
             }
             // No screen lock is set up on this phone, so there is nothing to ask for.
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> model.send("unlock")
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> then()
             else -> model.showMessage("This phone can't confirm it's you. Check its screen lock settings.")
         }
     }

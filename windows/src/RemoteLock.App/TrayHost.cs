@@ -21,6 +21,17 @@ public sealed class TrayHost : IDisposable
         Store = AppData.OpenStore();
         Passwords = new PasswordService(Store);
         Locks = new DesktopLockController(Passwords, app.Dispatcher);
+        PhoneSettings = new StoreSettingsService(Store, () => Startup.IsEnabled, Startup.Set, NetworkSummary);
+        PhoneSettings.Changed += RaiseChanged;
+    }
+
+    /// <summary>What a paired phone can see and change. Password and pairing stay on the laptop.</summary>
+    public StoreSettingsService PhoneSettings { get; }
+
+    private string NetworkSummary()
+    {
+        var port = Server?.Info.Port ?? Protocol.DefaultPort;
+        return string.Join("\n", LocalNetwork.Addresses().Select(a => $"{a.Interface}: {a.Address}, port {port}"));
     }
 
     public IStore Store { get; }
@@ -64,6 +75,7 @@ public sealed class TrayHost : IDisposable
             Server = await RemoteLockServer.StartAsync(new ServerOptions
             {
                 Store = Store, Locks = Locks, Protector = new DpapiProtector(),
+                Settings = PhoneSettings,
             });
             Server.Sessions.Changed += RaiseChanged;
         }

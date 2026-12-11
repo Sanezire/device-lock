@@ -3,10 +3,14 @@ package com.sanezire.remotelock
 import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assume.assumeTrue
@@ -39,6 +43,16 @@ class EndToEndTest {
         shot("3-unlocked")
 
         compose.onNodeWithText("LOCK LAPTOP").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 15_000)
+
+        // Laptop settings: load, change one, see it echoed back.
+        compose.onNodeWithText("LAPTOP SETTINGS").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Start with Windows"), 15_000)
+        compose.onNodeWithContentDescription("Sounds on").assertExists()
+        compose.onAllNodesWithText("OFF")[2].performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Sounds off"), 15_000)
+        shot("4-settings")
+        compose.onNodeWithText("‹ BACK").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 15_000)
     }
 

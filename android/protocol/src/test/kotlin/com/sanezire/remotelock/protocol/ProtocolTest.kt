@@ -42,6 +42,7 @@ class ProtocolTest {
         assertEquals(s("authPayload"), Protocol.authPayload(s("nonce"), s("fingerprint"), s("deviceId")))
         assertEquals(s("pairPayload"), Protocol.pairPayload(s("nonce"), s("fingerprint"), s("token"), s("publicKey")))
         assertEquals(s("commandPayload"), Protocol.commandPayload(s("nonce"), 7, "unlock"))
+        assertEquals(s("requestPayload"), Protocol.requestPayload(s("nonce"), 8, "setSettings", s("requestBody")))
         val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getUrlDecoder().decode(s("publicKey"))))
         val ok = Signature.getInstance("SHA256withECDSA").run {
             initVerify(key)
@@ -98,6 +99,16 @@ class ProtocolTest {
         }
         client.send("lock")
         assertTrue(events.await<Event.Status>().status.locked)
+
+        // Settings round trip.
+        client.send("getSettings")
+        val before = events.await<Event.Settings>().settings
+        assertTrue(before.phones.any { it.you && it.online })
+        client.send("setSettings", JSONObject().put("ownerName", "Tester").put("sound", false).toString())
+        assertTrue(events.await<Event.Result>().ok)
+        val after = events.await<Event.Settings>().settings
+        assertEquals("Tester", after.ownerName)
+        assertEquals(false, after.sound)
         client.close()
 
         // The token was single use.

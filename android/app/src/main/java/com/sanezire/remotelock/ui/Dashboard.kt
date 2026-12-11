@@ -50,14 +50,16 @@ import com.sanezire.remotelock.Connection
 import com.sanezire.remotelock.UiState
 
 @Composable
-fun Dashboard(state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit) {
+fun Dashboard(
+    state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
+) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings)
         }
     }
 }
@@ -107,7 +109,9 @@ private fun Pairing(state: UiState, onScan: () -> Unit) {
 private data class Look(val headline: String, val detail: String, val locked: Boolean, val accent: Color)
 
 @Composable
-private fun Laptop(state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit) {
+private fun Laptop(
+    state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
+) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
     val status = state.status.takeIf { online }
@@ -147,6 +151,8 @@ private fun Laptop(state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onL
         status?.locked == true -> HudButton("UNLOCK LAPTOP", enabled = !state.busy && !status.windowsLocked, primary = true, onClick = onUnlock)
         else -> HudButton("LOCK LAPTOP", enabled = status != null && !state.busy && !status.windowsLocked, primary = false, onClick = onLock)
     }
+
+    if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
 
     var confirming by remember { mutableStateOf(false) }
     TextButton(onClick = { confirming = true }, Modifier.fillMaxWidth()) {
