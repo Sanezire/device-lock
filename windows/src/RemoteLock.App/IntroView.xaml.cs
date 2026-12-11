@@ -146,11 +146,13 @@ public partial class IntroView : UserControl
         var w = (int)Math.Ceiling(width * dpi.DpiScaleX);
         var h = (int)Math.Ceiling(height * dpi.DpiScaleY);
         if (w <= 0 || h <= 0) return null;
-        // Drawing through a VisualBrush ignores the element's position in its parent.
+        // Drawing through a VisualBrush ignores the element's position in its parent. The viewbox pins the
+        // element's own layout box; by default the brush crops to where ink is drawn, which shifted the name.
+        var box = new Rect(0, 0, width, height);
+        var brush = new VisualBrush(visual) { Viewbox = box, ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
         var drawing = new DrawingVisual();
         using (var dc = drawing.RenderOpen())
-            dc.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
-                null, new Rect(0, 0, width, height));
+            dc.DrawRectangle(brush, null, box);
         var bitmap = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         bitmap.Render(drawing);
         bitmap.Freeze();
