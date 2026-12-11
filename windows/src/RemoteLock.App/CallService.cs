@@ -100,6 +100,8 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         private WindowsVideoEndPoint? _video;
         private WindowsAudioEndPoint? _audio;
         private DateTime _remoteSpeakingUntil;
+        private long _phonePackets;
+        private double _phoneLoudest;
         private int _closed;
 
         public ICallPeer Peer { get; } = peer;
@@ -136,7 +138,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
                 {
                     if (state == RTCPeerConnectionState.connected)
                     {
-                        await _audio.StartAudio();
+                        // Start() runs both the microphone and the speaker. StartAudio() alone only starts
+                        // the microphone, which is why the phone's voice was never played.
+                        await _audio.Start();
                         await _video.StartVideo();
                     }
                     else if (state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed)
@@ -170,7 +174,10 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         private void OnRtp(IPEndPoint from, SDPMediaTypesEnum media, RTPPacket packet)
         {
             if (media != SDPMediaTypesEnum.audio || _audio is null) return;
-            if (Loudness(packet.Payload) > SpeakingLevel) _remoteSpeakingUntil = DateTime.UtcNow + EchoHold;
+            var loudness = Loudness(packet.Payload);
+            _phonePackets++;
+            if (loudness > _phoneLoudest) _phoneLoudest = loudness;
+            if (loudness > SpeakingLevel) _remoteSpeakingUntil = DateTime.UtcNow + EchoHold;
             _audio.GotAudioRtp(from, packet.Header.SyncSource, packet.Header.SequenceNumber, packet.Header.Timestamp,
                 packet.Header.PayloadType, packet.Header.MarkerBit == 1, packet.Payload);
         }
@@ -202,7 +209,8 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             if (Interlocked.Exchange(ref _closed, 1) == 1) return;
             if (reason is not null) _ = Peer.SendCallEndedAsync(reason);
             try { _video?.CloseVideo().Wait(2000); } catch (Exception e) { Log.Error("Camera close failed", e); }
-            try { _audio?.CloseAudio().Wait(2000); } catch (Exception e) { Log.Error("Audio close failed", e); }
+            Log.Info($"Call audio: {_phonePackets} packets from the phone, loudest {_phoneLoudest:0} (of 32767)");
+            try { _audio?.Close().Wait(2000); } catch (Exception e) { Log.Error("Audio close failed", e); }
             try { _pc.close(); } catch (Exception e) { Log.Error("Call close failed", e); }
             ended(this);
             _ = deviceName;
