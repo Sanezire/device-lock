@@ -17,14 +17,18 @@ internal static class Diagnostics
         passwords.SetPassword("example-password");
         store.AddDevice(new PairedDevice("1", "Pixel", "-", DateTimeOffset.Now, DateTimeOffset.Now));
 
-        Capture(new LockWindow(LockAppearance.Load(store), passwords), Path.Combine(folder, "lock-screen.png"), 1280, 720);
-        Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 560, 900);
+        var appearance = LockAppearance.Load(store);
+        Capture(new LockWindow(appearance, passwords), Path.Combine(folder, "lock-screen.png"), 1280, 720);
+        var intro = new LockWindow(appearance, passwords);
+        intro.ShowIntro(appearance.Owner, null, playSound: false, animate: false);
+        Capture(intro, Path.Combine(folder, "intro.png"), 1280, 720);
+        Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 640, 780);
 
         var server = Task.Run(() => Server.RemoteLockServer.StartAsync(new Server.ServerOptions
         {
             Store = store, Locks = new SimulatedLockController(), Port = 0, Advertise = false,
         })).GetAwaiter().GetResult();
-        Capture(new PairWindow(server), Path.Combine(folder, "pairing.png"), 420, 560);
+        Capture(new PairWindow(server, glass: false), Path.Combine(folder, "pairing.png"), 440, 660);
         Task.Run(async () => await server.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));
     }
 

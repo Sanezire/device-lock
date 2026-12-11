@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using QRCoder;
 using RemoteLock.Core;
@@ -14,10 +16,13 @@ public partial class PairWindow : Window
     private DateTime _expires;
     private bool _paired;
 
-    public PairWindow(RemoteLockServer server)
+    public PairWindow(RemoteLockServer server, bool glass = true)
     {
         InitializeComponent();
         SetResourceReference(StyleProperty, "PageWindow");
+        if (glass) Glass.Apply(this);
+        Spaced.SetText(Kicker, "NEW DEVICE");
+        for (var i = 0; i < 8; i++) Segments.Children.Add(new Rectangle { Margin = new Thickness(i == 0 ? 0 : 1.5, 0, i == 7 ? 0 : 1.5, 0) });
         _server = server;
         _server.Pairing.Paired += OnPaired;
         _timer.Tick += (_, _) => Tick();
@@ -35,35 +40,63 @@ public partial class PairWindow : Window
         _paired = false;
         if (LocalNetwork.Addresses().Count == 0)
         {
-            Code.Source = null;
-            Status.Text = "No local network found. Connect to Wi-Fi, then show a new code.";
+            ShowMessage("No local network found. Connect to Wi-Fi, then get a new code.");
+            Spaced.SetText(Status, "OFFLINE");
+            Remaining.Text = "";
+            Fill(0);
             return;
         }
         Code.Source = Render(_server.BeginPairing());
+        Code.Visibility = Visibility.Visible;
+        Empty.Visibility = Visibility.Collapsed;
         _expires = DateTime.UtcNow + _server.Pairing.Lifetime;
         _timer.Start();
         Tick();
     }
 
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
     private void Tick()
     {
-        var left = _expires - DateTime.UtcNow;
         if (_paired) return;
+        var left = _expires - DateTime.UtcNow;
         if (left <= TimeSpan.Zero)
         {
-            Code.Source = null;
-            Status.Text = "This code expired.";
+            ShowMessage("This code expired. Get a new code to keep pairing.");
+            Spaced.SetText(Status, "CODE EXPIRED");
+            Remaining.Text = "0:00";
+            Fill(0);
             _timer.Stop();
+            return;
         }
-        else Status.Text = $"Expires in {left:m\\:ss}";
+        Spaced.SetText(Status, "CODE EXPIRES");
+        Remaining.Text = $"{left:m\\:ss}";
+        Fill(left.TotalSeconds / _server.Pairing.Lifetime.TotalSeconds);
+    }
+
+    private void Fill(double fraction)
+    {
+        var lit = (int)Math.Ceiling(fraction * Segments.Children.Count);
+        for (var i = 0; i < Segments.Children.Count; i++)
+            ((Rectangle)Segments.Children[i]).SetResourceReference(Shape.FillProperty, i < lit ? "Red" : "Raised");
+    }
+
+    private void ShowMessage(string text)
+    {
+        Code.Source = null;
+        Code.Visibility = Visibility.Hidden;
+        Empty.Text = text;
+        Empty.Visibility = Visibility.Visible;
     }
 
     private void OnPaired(PairedDevice device) => Dispatcher.BeginInvoke(() =>
     {
         _paired = true;
         _timer.Stop();
-        Code.Source = null;
-        Status.Text = $"Paired with {device.Name}. You can close this window.";
+        ShowMessage($"Linked with {device.Name}. You can close this window.");
+        Spaced.SetText(Status, "PAIRED");
+        Remaining.Text = "";
+        Fill(1);
     });
 
     public static BitmapImage Render(string text)

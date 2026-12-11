@@ -45,12 +45,13 @@ public sealed class DesktopLockController : ILockController, IDisposable
             if (Status.Locked) return LockOutcome.Success;
             if (Status.WindowsLocked) return LockOutcome.Fail("Windows is already locked.");
 
+            if (LockAppearance.Load(_passwords.Store).Intro) await Task.Run(IntroBackdrop.Capture);
             var session = await Task.Run(() => Start(testSeconds));
             if (session is null) return LockOutcome.Fail("The lock screen could not start.");
             _session = session;
             Publish(Status with { Locked = true });
             _ = WatchAsync(session);
-            if (testSeconds > 0) _ = ReleaseAfterAsync(session, testSeconds + 5);
+            if (testSeconds > 0) _ = ReleaseAfterAsync(session, testSeconds + 10);
             return LockOutcome.Success;
         }
         finally { _gate.Release(); }

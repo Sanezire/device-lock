@@ -23,6 +23,9 @@ public static class SettingKeys
     public const string LockMessage = "lock.message";
     public const string BackgroundImage = "lock.background.image";
     public const string BackgroundColor = "lock.background.color";
+    public const string OwnerName = "intro.name";
+    public const string IntroEnabled = "intro.enabled";
+    public const string IntroSound = "intro.sound";
 }
 
 public static class StoreExtensions

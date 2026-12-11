@@ -9,6 +9,8 @@ public sealed class PasswordService(IStore store, int iterations = 600_000)
     public const int MinimumLength = 6;
     private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+    public IStore Store => store;
+
     public bool IsConfigured => store.GetSetting(SettingKeys.PasswordHash) is not null;
 
     /// <summary>Stores the password and returns a fresh recovery code.</summary>

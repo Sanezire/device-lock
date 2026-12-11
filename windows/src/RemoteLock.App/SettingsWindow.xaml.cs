@@ -1,6 +1,9 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Microsoft.Win32;
 using RemoteLock.Core;
 
@@ -8,6 +11,7 @@ namespace RemoteLock.App;
 
 public partial class SettingsWindow : Window
 {
+    private static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
     private readonly TrayHost? _host;
     private readonly IStore _store;
     private readonly PasswordService _passwords;
@@ -17,6 +21,7 @@ public partial class SettingsWindow : Window
         host.Changed += Refresh;
         Closed += (_, _) => host.Changed -= Refresh;
         RunAtSignIn.IsChecked = Startup.IsEnabled;
+        Glass.Apply(this);
     }
 
     internal SettingsWindow(IStore store, PasswordService passwords, TrayHost? host = null)
@@ -24,52 +29,118 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         SetResourceReference(StyleProperty, "PageWindow");
         (_store, _passwords, _host) = (store, passwords, host);
+        Spaced.SetText(Brand, "REMOTELOCK");
+        Spaced.SetText(SecurityHeading, "■ SECURITY");
+        Spaced.SetText(ScreenHeading, "■ LOCK SCREEN");
+        Spaced.SetText(PhonesHeading, "■ LINKED PHONES");
+        Spaced.SetText(SystemHeading, "■ SYSTEM");
+        Version.Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version?.ToString(2)}";
         var appearance = LockAppearance.Load(store);
+        OwnerText.Text = appearance.Owner;
         MessageText.Text = appearance.Message;
-        ColorText.Text = appearance.Color;
-        PictureText.Text = appearance.Image ?? "";
+        IntroSwitch.IsChecked = appearance.Intro;
+        SoundSwitch.IsChecked = appearance.Sound;
+        BuildSwatches();
+
+        InputBindings.Add(new KeyBinding(new RelayCommand(() => OnLockNow(this, new RoutedEventArgs())), Key.L, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new RelayCommand(Close), Key.Escape, ModifierKeys.None));
         Refresh();
     }
 
     private void Refresh()
     {
         var configured = _passwords.IsConfigured;
-        CurrentRow.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        PasswordButton.Content = configured ? "CHANGE" : "SET";
+        PasswordButton.Style = (Style)FindResource(configured ? typeof(Button) : "RedButton");
+        PasswordState.Text = configured ? "Set, recovery code issued" : "Not set yet";
+        LockNow.IsEnabled = configured;
+
         var connected = _host?.Server?.Sessions.ConnectedDeviceIds ?? [];
-        StateLine.Text = !configured ? "Set a password to start using the lock."
-            : _host?.ServerError ?? (connected.Count == 0 ? "No phone connected" : "Phone connected");
+        var locked = _host?.Locks.Status.Locked == true;
+        var state = !configured ? "SET A PASSWORD TO START"
+            : _host?.ServerError is not null ? "PHONES CAN'T CONNECT"
+            : $"{(locked ? "LOCKED" : "UNLOCKED")}, {(connected.Count == 1 ? "1 PHONE" : $"{connected.Count} PHONES")} ONLINE";
+        Spaced.SetText(StateLine, state);
 
         Devices.Children.Clear();
-        var devices = _store.ListDevices();
-        if (devices.Count == 0)
-            Devices.Children.Add(new TextBlock { Text = "No phones yet. Pair one to unlock this laptop remotely." });
-        foreach (var device in devices)
+        foreach (var device in _store.ListDevices())
         {
-            var remove = new Button { Content = "Remove" };
+            var online = connected.Contains(device.Id);
+            var remove = new Button { Content = "REMOVE", VerticalAlignment = VerticalAlignment.Center };
             remove.Click += (_, _) =>
             {
+                if (!Dialog.Confirm(this, "Remove phone", $"{device.Name} will no longer be able to unlock this laptop.", "REMOVE")) return;
                 if (_host?.Server is { } server) server.RemoveDevice(device.Id);
                 else _store.RemoveDevice(device.Id);
                 Refresh();
             };
             DockPanel.SetDock(remove, Dock.Right);
-            var state = connected.Contains(device.Id) ? "Connected now"
-                : device.LastSeen is { } seen ? $"Last connected {seen.LocalDateTime:g}" : "Not connected yet";
-            var text = new StackPanel();
-            text.Children.Add(new TextBlock { Text = device.Name, FontWeight = FontWeights.SemiBold });
-            text.Children.Add(new TextBlock { Text = state, Foreground = (Brush)FindResource("Slate") });
-            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            var status = new TextBlock
+            {
+                Text = online ? "ONLINE" : device.LastSeen is { } seen ? $"Seen {seen.LocalDateTime:g}" : "Never connected",
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), FontSize = 13,
+            };
+            status.SetResourceReference(TextBlock.ForegroundProperty, online ? "RedText" : "Muted");
+            DockPanel.SetDock(status, Dock.Right);
+            var marker = new Rectangle
+            {
+                Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(45),
+            };
+            marker.SetResourceReference(Shape.FillProperty, online ? "Red" : "Muted");
+            var row = new DockPanel { MinHeight = 46 };
             row.Children.Add(remove);
-            row.Children.Add(text);
-            Devices.Children.Add(row);
+            row.Children.Add(status);
+            row.Children.Add(marker);
+            row.Children.Add(new TextBlock { Text = device.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            var line = new Border { Child = row };
+            line.SetResourceReference(StyleProperty, "RowLine");
+            if (online) line.SetResourceReference(Border.BackgroundProperty, "RedTint");
+            Devices.Children.Add(line);
         }
 
         var addresses = LocalNetwork.Addresses();
         var port = _host?.Server?.Info.Port ?? Protocol.DefaultPort;
         NetworkText.Text = (addresses.Count == 0
-                ? "No local network found. The lock and password still work offline."
+                ? "No local network. The lock and password still work offline."
                 : string.Join("\n", addresses.Select(a => $"{a.Interface}: {a.Address}, port {port}")))
-            + "\nIf the phone can't connect, allow RemoteLock through Windows Firewall on private networks.";
+            + "\nIf your phone can't connect, allow RemoteLock through Windows Firewall on private networks.";
+    }
+
+    private void BuildSwatches()
+    {
+        Swatches.Children.Clear();
+        var current = LockAppearance.Load(_store).Color;
+        foreach (var color in Backgrounds)
+        {
+            var brush = (Brush)new BrushConverter().ConvertFromString(color)!;
+            var selected = string.Equals(current, color, StringComparison.OrdinalIgnoreCase);
+            var swatch = new Button
+            {
+                Width = 30, Height = 30, MinHeight = 30, Padding = new Thickness(0), Margin = new Thickness(4, 0, 0, 0),
+                Background = brush, ToolTip = color,
+                BorderBrush = selected ? (Brush)FindResource("Red") : (Brush)FindResource("Line"),
+            };
+            AutomationProperties.SetName(swatch, $"Background {color}");
+            swatch.Template = SwatchTemplate(selected);
+            swatch.Click += (_, _) =>
+            {
+                _store.SetSetting(SettingKeys.BackgroundColor, color);
+                BuildSwatches();
+            };
+            Swatches.Children.Add(swatch);
+        }
+        var picture = _store.GetSetting(SettingKeys.BackgroundImage);
+        PictureButton.Content = picture is null ? "PICTURE" : "REMOVE PICTURE";
+    }
+
+    private static ControlTemplate SwatchTemplate(bool selected)
+    {
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(selected ? 2 : 1));
+        return new ControlTemplate(typeof(Button)) { VisualTree = border };
     }
 
     private async void OnLockNow(object sender, RoutedEventArgs e) { if (_host is not null) await _host.LockAsync(); }
@@ -78,68 +149,51 @@ public partial class SettingsWindow : Window
 
     private void OnPair(object sender, RoutedEventArgs e) => _host?.Pair();
 
-    private void OnSavePassword(object sender, RoutedEventArgs e)
+    private void OnPassword(object sender, RoutedEventArgs e)
     {
         var first = !_passwords.IsConfigured;
-        if (!first && !_passwords.Verify(Current.Password)) { Say("The current password is not right."); return; }
-        if (NewPassword.Password != Repeat.Password) { Say("The new passwords don't match."); return; }
-        string code;
-        try { code = _passwords.SetPassword(NewPassword.Password); }
-        catch (ArgumentException error) { Say(error.Message); return; }
-        Current.Clear(); NewPassword.Clear(); Repeat.Clear();
+        if (PasswordPrompt.SetPassword(_passwords, this) is null) return;
         if (first && _host is not null)
         {
             Startup.Set(true);
             RunAtSignIn.IsChecked = true;
         }
-        ShowRecoveryCode(code);
         Refresh();
     }
 
-    private void ShowRecoveryCode(string code)
+    private void OnSaveText(object sender, RoutedEventArgs e)
     {
-        var panel = new StackPanel { Margin = new Thickness(24) };
-        panel.Children.Add(new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Text = "Write down this recovery code and keep it away from the laptop. It unlocks the lock screen if you forget the password, and it is shown only once.",
-        });
-        panel.Children.Add(new TextBox
-        {
-            Text = code, IsReadOnly = true, FontSize = 22, FontFamily = new FontFamily("Consolas"),
-            Margin = new Thickness(0, 16, 0, 16), TextAlignment = TextAlignment.Center,
-        });
-        var done = new Button { Content = "I saved it", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right };
-        panel.Children.Add(done);
-        var window = new Window
-        {
-            Title = "Recovery code", Owner = this, Content = panel, Width = 420, SizeToContent = SizeToContent.Height,
-            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-        };
-        window.SetResourceReference(StyleProperty, "PageWindow");
-        done.Click += (_, _) => window.Close();
-        window.ShowDialog();
+        _store.SetSetting(SettingKeys.OwnerName, OwnerText.Text.Trim().Length == 0 ? null : OwnerText.Text.Trim());
+        _store.SetSetting(SettingKeys.LockMessage, MessageText.Text.Trim().Length == 0 ? null : MessageText.Text.Trim());
+    }
+
+    private void OnIntroChanged(object sender, RoutedEventArgs e)
+    {
+        _store.SetSetting(SettingKeys.IntroEnabled, IntroSwitch.IsChecked == true ? null : "off");
+        _store.SetSetting(SettingKeys.IntroSound, SoundSwitch.IsChecked == true ? null : "off");
     }
 
     private void OnChoosePicture(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp" };
-        if (dialog.ShowDialog(this) == true) PictureText.Text = dialog.FileName;
-    }
-
-    private void OnClearPicture(object sender, RoutedEventArgs e) => PictureText.Text = "";
-
-    private void OnSaveAppearance(object sender, RoutedEventArgs e)
-    {
-        try { ColorConverter.ConvertFromString(ColorText.Text.Trim()); }
-        catch (FormatException) { Say("Enter the color like #101A2B."); return; }
-        _store.SetSetting(SettingKeys.LockMessage, MessageText.Text.Trim());
-        _store.SetSetting(SettingKeys.BackgroundColor, ColorText.Text.Trim());
-        _store.SetSetting(SettingKeys.BackgroundImage, PictureText.Text.Length == 0 ? null : PictureText.Text);
-        Say("Lock screen saved.");
+        if (_store.GetSetting(SettingKeys.BackgroundImage) is not null)
+        {
+            _store.SetSetting(SettingKeys.BackgroundImage, null);
+        }
+        else
+        {
+            var dialog = new OpenFileDialog { Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp" };
+            if (dialog.ShowDialog(this) != true) return;
+            _store.SetSetting(SettingKeys.BackgroundImage, dialog.FileName);
+        }
+        BuildSwatches();
     }
 
     private void OnStartupChanged(object sender, RoutedEventArgs e) => Startup.Set(RunAtSignIn.IsChecked == true);
+}
 
-    private void Say(string message) => MessageBox.Show(this, message, "RemoteLock");
+internal sealed class RelayCommand(Action action) : ICommand
+{
+    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public bool CanExecute(object? parameter) => true;
+    public void Execute(object? parameter) => action();
 }

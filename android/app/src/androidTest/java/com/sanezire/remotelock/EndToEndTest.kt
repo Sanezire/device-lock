@@ -26,20 +26,20 @@ class EndToEndTest {
         assumeTrue("no server given", encoded != null)
         val code = String(Base64.decode(encoded, Base64.DEFAULT)).trim()
 
-        compose.onNodeWithText("Pair your laptop").assertExists()
+        compose.onNodeWithText("No laptop linked").assertExists()
         shot("1-pairing")
         compose.activity.runOnUiThread { compose.activity.model.pair(code) }
 
-        compose.waitUntilAtLeastOneExists(hasText("Locked"), 30_000)
+        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 30_000)
         shot("2-locked")
 
         // A CI emulator has no screen lock, so no identity prompt appears.
-        compose.onNodeWithText("Unlock laptop").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Unlocked"), 15_000)
+        compose.onNodeWithText("UNLOCK LAPTOP").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("UNLOCKED"), 15_000)
         shot("3-unlocked")
 
-        compose.onNodeWithText("Lock laptop").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Locked"), 15_000)
+        compose.onNodeWithText("LOCK LAPTOP").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 15_000)
     }
 
     private fun shot(name: String) {

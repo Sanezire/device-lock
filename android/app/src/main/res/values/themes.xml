@@ -1,4 +1,6 @@
 <resources>
     <!-- AppCompat-based so the biometric dialog works on Android 9. -->
-    <style name="Theme.RemoteLock" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <style name="Theme.RemoteLock" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/void_black</item>
+    </style>
 </resources>

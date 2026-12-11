@@ -1,69 +1,218 @@
 <Application x:Class="RemoteLock.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RemoteLock.App">
     <Application.Resources>
-        <SolidColorBrush x:Key="Ink" Color="#101A2B" />
-        <SolidColorBrush x:Key="Paper" Color="#F4F6F8" />
-        <SolidColorBrush x:Key="Slate" Color="#5B6678" />
-        <SolidColorBrush x:Key="Line" Color="#D8DEE6" />
-        <SolidColorBrush x:Key="Brass" Color="#E0A526" />
-        <SolidColorBrush x:Key="Green" Color="#2F8F6B" />
+        <!-- Palette: black and red, game HUD style. -->
+        <Color x:Key="RedColor">#E8102A</Color>
+        <SolidColorBrush x:Key="Void" Color="#060607" />
+        <SolidColorBrush x:Key="Panel" Color="#0C0C0E" />
+        <SolidColorBrush x:Key="Raised" Color="#16FFFFFF" />
+        <SolidColorBrush x:Key="RaisedHover" Color="#26FFFFFF" />
+        <SolidColorBrush x:Key="Line" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="Text" Color="#F5F5F7" />
+        <SolidColorBrush x:Key="Soft" Color="#C7C7CE" />
+        <SolidColorBrush x:Key="Muted" Color="#9A9AA3" />
+        <SolidColorBrush x:Key="Red" Color="{StaticResource RedColor}" />
+        <SolidColorBrush x:Key="RedHover" Color="#FF2D46" />
+        <SolidColorBrush x:Key="RedText" Color="#FF6B7C" />
+        <SolidColorBrush x:Key="RedTint" Color="#1FE8102A" />
+        <FontFamily x:Key="Display">pack://application:,,,/RemoteLock;component/Fonts/#Chakra Petch</FontFamily>
+        <FontFamily x:Key="Body">Segoe UI Variable Text, Segoe UI</FontFamily>
+
+        <!-- Faint 48 px grid, scanlines and hazard stripes. -->
+        <DrawingBrush x:Key="GridLines" TileMode="Tile" Viewport="0,0,48,48" ViewportUnits="Absolute" Viewbox="0,0,48,48" ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing Brush="#09FFFFFF" Geometry="M0,0 H48 V1 H0 Z M0,0 H1 V48 H0 Z" />
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="Scanlines" TileMode="Tile" Viewport="0,0,3,3" ViewportUnits="Absolute" Viewbox="0,0,3,3" ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#00000000" Geometry="M0,0 H3 V3 H0 Z" />
+                    <GeometryDrawing Brush="#38000000" Geometry="M0,0 H3 V1 H0 Z" />
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+        <DrawingBrush x:Key="Hazard" TileMode="Tile" Viewport="0,0,16,16" ViewportUnits="Absolute" Viewbox="0,0,16,16" ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#00000000" Geometry="M0,0 H16 V16 H0 Z" />
+                    <GeometryDrawing Brush="{StaticResource Red}" Geometry="M0,8 L8,0 H16 L0,16 Z M16,8 V16 H8 Z" />
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
 
         <Style x:Key="PageWindow" TargetType="Window">
-            <Setter Property="Background" Value="{StaticResource Paper}" />
-            <Setter Property="Foreground" Value="{StaticResource Ink}" />
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Background" Value="{StaticResource Panel}" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="FontFamily" Value="{StaticResource Display}" />
+            <Setter Property="FontSize" Value="15" />
             <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         </Style>
-        <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="17" />
+
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="Margin" Value="0,18,0,6" />
         </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Slate}" />
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Body}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
+
+        <!-- Keyboard key cap, as in game button prompts. -->
+        <Style x:Key="Key" TargetType="Border">
+            <Setter Property="MinWidth" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="BorderBrush" Value="#59FFFFFF" />
+            <Setter Property="BorderThickness" Value="1,1,1,3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextElement.FontSize" Value="11" />
+            <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+        </Style>
+
         <Style TargetType="Button">
-            <Setter Property="Padding" Value="16,8" />
-            <Setter Property="Background" Value="White" />
-            <Setter Property="Foreground" Value="{StaticResource Ink}" />
-            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Background" Value="{StaticResource Raised}" />
+            <Setter Property="FontFamily" Value="{StaticResource Display}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="MinHeight" Value="34" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="6"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <local:CutBorder x:Name="Face" Cut="8" Background="{TemplateBinding Background}" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </local:CutBorder>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.85" /></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.82" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.65" /></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Brass}" />
-                                <Setter TargetName="Face" Property="BorderThickness" Value="2" />
+                                <Setter TargetName="Face" Property="BorderBrush" Value="#FFFFFF" />
+                                <Setter TargetName="Face" Property="BorderThickness" Value="1.5" />
                             </Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.45" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.4" /></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{StaticResource Ink}" />
+        <Style x:Key="RedButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{StaticResource Red}" />
             <Setter Property="Foreground" Value="White" />
-            <Setter Property="BorderBrush" Value="{StaticResource Ink}" />
+            <Setter Property="FontWeight" Value="Bold" />
         </Style>
-        <Style TargetType="TextBox">
-            <Setter Property="Padding" Value="8,6" />
-            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Style x:Key="BigButton" TargetType="Button" BasedOn="{StaticResource RedButton}">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="Padding" Value="18,0" />
         </Style>
-        <Style TargetType="PasswordBox">
-            <Setter Property="Padding" Value="8,6" />
-            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+
+        <Style x:Key="FieldBase" TargetType="Control">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Background" Value="{StaticResource Raised}" />
+            <Setter Property="FontFamily" Value="{StaticResource Body}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource FieldBase}">
+            <Setter Property="CaretBrush" Value="{StaticResource Text}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource Red}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <local:CutBorder x:Name="Face" Cut="8" Background="{TemplateBinding Background}" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+                        </local:CutBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Red}" />
+                                <Setter TargetName="Face" Property="BorderThickness" Value="1.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="PasswordBox" BasedOn="{StaticResource FieldBase}">
+            <Setter Property="CaretBrush" Value="{StaticResource Text}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource Red}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <local:CutBorder x:Name="Face" Cut="8" Background="{TemplateBinding Background}" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+                        </local:CutBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Red}" />
+                                <Setter TargetName="Face" Property="BorderThickness" Value="1.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ON / OFF switch drawn as two segments. -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Frame" BorderThickness="1.5" BorderBrush="Transparent">
+                            <StackPanel Orientation="Horizontal" TextElement.FontSize="13" TextElement.FontWeight="Bold">
+                                <Border x:Name="On" Padding="12,5" Background="{StaticResource Raised}"><TextBlock x:Name="OnText" Text="ON" Foreground="{StaticResource Muted}" /></Border>
+                                <Border x:Name="Off" Padding="12,5" Background="{StaticResource Red}"><TextBlock Text="OFF" Foreground="White" x:Name="OffText" /></Border>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="On" Property="Background" Value="{StaticResource Red}" />
+                                <Setter TargetName="OnText" Property="Foreground" Value="White" />
+                                <Setter TargetName="Off" Property="Background" Value="{StaticResource Raised}" />
+                                <Setter TargetName="OffText" Property="Foreground" Value="{StaticResource Muted}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Thin dark scrollbar. -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="MinWidth" Value="8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb"><Border Background="#40FFFFFF" CornerRadius="3" Margin="1" /></ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>
