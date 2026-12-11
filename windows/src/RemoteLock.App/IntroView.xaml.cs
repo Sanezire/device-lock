@@ -55,7 +55,11 @@ public partial class IntroView : UserControl
     public void Play(System.Media.SoundPlayer? sound)
     {
         _running = true;
-        if (!SystemParameters.ClientAreaAnimation)
+        _frames = 0;
+        _started = DateTime.UtcNow;
+        CompositionTarget.Rendering += CountFrame;
+        // The self-test forces animation on, as build machines usually have Windows animations off.
+        if (!SystemParameters.ClientAreaAnimation && Environment.GetEnvironmentVariable("REMOTELOCK_ANIMATE") != "1")
         {
             // Animations are turned off in Windows: show the finished frame briefly instead.
             ShowFinal();
@@ -63,9 +67,6 @@ public partial class IntroView : UserControl
             Finish(2.5);
             return;
         }
-        _frames = 0;
-        _started = DateTime.UtcNow;
-        CompositionTarget.Rendering += CountFrame;
         PlaySound(sound);
 
         var height = ActualHeight > 0 ? ActualHeight : 1080;

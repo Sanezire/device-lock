@@ -71,6 +71,7 @@ internal static class Diagnostics
 
         var folder = Path.Combine(Path.GetTempPath(), $"remotelock-selftest-{Guid.NewGuid():N}");
         Environment.SetEnvironmentVariable("REMOTELOCK_DATA", folder); // inherited by the lock screen process
+        Environment.SetEnvironmentVariable("REMOTELOCK_ANIMATE", "1");
         var fellBack = false;
         try
         {
