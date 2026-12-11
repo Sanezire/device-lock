@@ -1,0 +1,14 @@
+{
+  "nonce": "bm9uY2U",
+  "fingerprint": "ZmluZ2VycHJpbnQ",
+  "deviceId": "d1",
+  "token": "dG9rZW4",
+  "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2ABYuACsIZRmuWrT0pbXpQFivkOW72KOrz3cMltzSJ29HoGxOxk49unK8rx8r1AAhI-CjngR0iLICMfBRanywg",
+  "laptopId": "abc123",
+  "laptopName": "Ann's PC & Co",
+  "authPayload": "remotelock/1|auth|bm9uY2U|ZmluZ2VycHJpbnQ|d1",
+  "pairPayload": "remotelock/1|pair|bm9uY2U|ZmluZ2VycHJpbnQ|dG9rZW4|MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2ABYuACsIZRmuWrT0pbXpQFivkOW72KOrz3cMltzSJ29HoGxOxk49unK8rx8r1AAhI-CjngR0iLICMfBRanywg",
+  "commandPayload": "remotelock/1|command|bm9uY2U|7|unlock",
+  "pairingUri": "remotelock://pair?v=1&id=abc123&n=Ann%27s%20PC%20%26%20Co&h=192.168.1.20,10.0.0.5&p=47850&fp=ZmluZ2VycHJpbnQ&t=dG9rZW4",
+  "authSignature": "MEUCIQCfbDwKMG9EHiSUVW0nVeaGCeBqbyBfRryrHIRQw9slrgIgKr9M9elpm25-fHrcamB0ZEYzk9SOwMtHoJ76OAWeFmg"
+}

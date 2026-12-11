@@ -1,0 +1,85 @@
+package com.sanezire.remotelock
+
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.sanezire.remotelock.ui.Dashboard
+import com.sanezire.remotelock.ui.RemoteLockTheme
+
+class MainActivity : FragmentActivity() {
+    val model: LockViewModel by viewModels()
+
+    private val scanner = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let(model::pair)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val state by model.state.collectAsStateWithLifecycle()
+            RemoteLockTheme {
+                Dashboard(
+                    state = state,
+                    onScan = ::scan,
+                    onUnlock = ::unlock,
+                    onLock = { model.send("lock") },
+                    onForget = model::forget,
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onVisible()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) model.onHidden()
+    }
+
+    private fun scan() {
+        scanner.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Point at the code on your laptop")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false),
+        )
+    }
+
+    /** Whoever holds the phone must prove it is theirs before the laptop opens. */
+    private fun unlock() {
+        val allowed = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+        when (BiometricManager.from(this).canAuthenticate(allowed)) {
+            BiometricManager.BIOMETRIC_SUCCESS -> {
+                val callback = object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
+                        model.send("unlock")
+                }
+                BiometricPrompt(this, ContextCompat.getMainExecutor(this), callback).authenticate(
+                    BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Unlock laptop")
+                        .setAllowedAuthenticators(allowed)
+                        .build(),
+                )
+            }
+            // No screen lock is set up on this phone, so there is nothing to ask for.
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> model.send("unlock")
+            else -> model.showMessage("This phone can't confirm it's you. Check its screen lock settings.")
+        }
+    }
+}

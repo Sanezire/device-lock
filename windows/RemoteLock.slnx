@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RemoteLock.App/RemoteLock.App.csproj" />
+    <Project Path="src/RemoteLock.Core/RemoteLock.Core.csproj" />
+    <Project Path="src/RemoteLock.Data/RemoteLock.Data.csproj" />
+    <Project Path="src/RemoteLock.Server/RemoteLock.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RemoteLock.Data.Tests/RemoteLock.Data.Tests.csproj" />
+    <Project Path="tests/RemoteLock.Tests/RemoteLock.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/RemoteLock.DevHost/RemoteLock.DevHost.csproj" />
+  </Folder>
+</Solution>

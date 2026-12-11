@@ -1,0 +1,10 @@
+bin/
+obj/
+.gradle/
+build/
+local.properties
+.idea/
+.vs/
+*.user
+*.db
+*.pfx

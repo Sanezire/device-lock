@@ -1,0 +1,172 @@
+package com.sanezire.remotelock.protocol
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Timer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.timer
+
+/** The phone's identity. On Android the private key never leaves the Keystore. */
+interface DeviceKey {
+    /** SubjectPublicKeyInfo of a P-256 key. */
+    val publicKey: ByteArray
+    /** SHA256withECDSA, DER encoded. */
+    fun sign(data: ByteArray): ByteArray
+}
+
+sealed interface Credential {
+    data class NewPairing(val token: String, val deviceName: String) : Credential
+    data class Paired(val deviceId: String) : Credential
+}
+
+data class LockStatus(val locked: Boolean, val windowsLocked: Boolean)
+
+sealed interface Event {
+    data class Ready(val deviceId: String, val laptopName: String, val status: LockStatus) : Event
+    data class Status(val status: LockStatus) : Event
+    data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
+    /** The laptop refused this phone; retrying will not help. */
+    data class Rejected(val code: String, val message: String) : Event
+    /** Always the last event. */
+    data class Closed(val reason: String?) : Event
+}
+
+/** One WebSocket connection to the laptop. */
+class LockClient(
+    host: String,
+    port: Int,
+    private val fingerprint: String,
+    private val credential: Credential,
+    private val key: DeviceKey,
+    private val onEvent: (Event) -> Unit,
+) {
+    private val sequence = AtomicLong()
+    private val finished = AtomicBoolean()
+    @Volatile private var nonce: String? = null
+    @Volatile private var ready = false
+    private var heartbeat: Timer? = null
+    private val http = pinnedClient(fingerprint)
+    private val socket: WebSocket = http.newWebSocket(
+        Request.Builder().url("https://$host:$port${Protocol.PATH}").build(), Listener(),
+    )
+
+    /** Returns the sequence number to match against [Event.Result], or null when not connected. */
+    fun send(command: String): Long? {
+        val challenge = nonce
+        if (!ready || challenge == null) return null
+        // Numbers must arrive in increasing order, so numbering and sending happen together.
+        synchronized(sequence) {
+            val seq = sequence.incrementAndGet()
+            val message = JSONObject()
+                .put("type", "command").put("command", command).put("seq", seq)
+                .put("signature", sign(Protocol.commandPayload(challenge, seq, command)))
+            return if (socket.send(message.toString())) seq else null
+        }
+    }
+
+    fun close() {
+        socket.cancel()
+        finish(null)
+    }
+
+    private fun sign(payload: String) = Protocol.base64Url(key.sign(payload.toByteArray(Charsets.UTF_8)))
+
+    private fun greet(challenge: String) {
+        nonce = challenge
+        val message = JSONObject()
+        when (credential) {
+            is Credential.Paired -> message
+                .put("type", "auth").put("deviceId", credential.deviceId)
+                .put("signature", sign(Protocol.authPayload(challenge, fingerprint, credential.deviceId)))
+            is Credential.NewPairing -> {
+                val publicKey = Protocol.base64Url(key.publicKey)
+                message.put("type", "pair").put("token", credential.token)
+                    .put("deviceName", credential.deviceName).put("publicKey", publicKey)
+                    .put("signature", sign(Protocol.pairPayload(challenge, fingerprint, credential.token, publicKey)))
+            }
+        }
+        socket.send(message.toString())
+    }
+
+    private fun handle(text: String) {
+        val m = JSONObject(text)
+        fun status() = LockStatus(m.getBoolean("locked"), m.optBoolean("windowsLocked"))
+        when (m.getString("type")) {
+            "challenge" -> greet(m.getString("nonce"))
+            "ready" -> {
+                ready = true
+                heartbeat = timer(daemon = true, initialDelay = 20_000, period = 20_000) {
+                    socket.send("{\"type\":\"ping\"}")
+                }
+                onEvent(Event.Ready(m.getString("deviceId"), m.getString("laptopName"), status()))
+            }
+            "status" -> onEvent(Event.Status(status()))
+            "result" -> onEvent(
+                Event.Result(m.getLong("seq"), m.getBoolean("ok"), if (m.has("error")) m.getString("error") else null),
+            )
+            "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
+        }
+    }
+
+    private fun finish(reason: String?) {
+        if (!finished.compareAndSet(false, true)) return
+        ready = false
+        heartbeat?.cancel()
+        onEvent(Event.Closed(reason))
+        http.dispatcher.executorService.shutdown()
+    }
+
+    private inner class Listener : WebSocketListener() {
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            try {
+                handle(text)
+            } catch (e: Exception) {
+                webSocket.cancel()
+                finish(e.message)
+            }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            finish(null)
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = finish(t.message)
+    }
+
+    companion object {
+        /** Trusts exactly one certificate: the one whose fingerprint was in the QR code. */
+        fun pinnedClient(fingerprint: String): OkHttpClient {
+            val trust = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
+                    throw CertificateException("Not a server")
+
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    val certificate = chain?.firstOrNull() ?: throw CertificateException("No certificate")
+                    val actual = Protocol.base64Url(MessageDigest.getInstance("SHA-256").digest(certificate.encoded))
+                    if (actual != fingerprint) throw CertificateException("This is not the paired laptop")
+                }
+
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+            return OkHttpClient.Builder()
+                .sslSocketFactory(context.socketFactory, trust)
+                .hostnameVerifier { _, _ -> true } // identity comes from the pinned certificate, not the IP
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .pingInterval(15, TimeUnit.SECONDS)
+                .build()
+        }
+    }
+}

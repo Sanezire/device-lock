@@ -1,0 +1,256 @@
+// Dependency-free test runner: `dotnet run` exits non-zero when anything fails.
+using System.Net;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using RemoteLock.Core;
+using RemoteLock.Server;
+
+var failures = 0;
+async Task Test(string name, Func<Task> body)
+{
+    try { await body().WaitAsync(TimeSpan.FromSeconds(30)); Console.WriteLine($"ok    {name}"); }
+    catch (Exception e) { failures++; Console.WriteLine($"FAIL  {name}: {e.Message}"); }
+}
+static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+static Task Sync(Action a) { a(); return Task.CompletedTask; }
+
+await Test("payloads and pairing URI match the shared vectors", () => Sync(() =>
+{
+    using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "vectors.json")));
+    var v = doc.RootElement;
+    string S(string k) => v.GetProperty(k).GetString()!;
+    Check(Protocol.AuthPayload(S("nonce"), S("fingerprint"), S("deviceId")) == S("authPayload"), "auth payload");
+    Check(Protocol.PairPayload(S("nonce"), S("fingerprint"), S("token"), S("publicKey")) == S("pairPayload"), "pair payload");
+    Check(Protocol.CommandPayload(S("nonce"), 7, "unlock") == S("commandPayload"), "command payload");
+    Check(Protocol.PairingUri(S("laptopId"), S("laptopName"), ["192.168.1.20", "10.0.0.5"], 47850, S("fingerprint"), S("token")) == S("pairingUri"), "uri");
+    Check(DeviceSignature.Verify(S("publicKey"), S("authPayload"), S("authSignature")), "signature vector");
+}));
+
+await Test("password and recovery code unlock; wrong text does not", () => Sync(() =>
+{
+    var passwords = new PasswordService(new MemoryStore(), 1000);
+    var code = passwords.SetPassword("correct horse");
+    Check(passwords.Verify("correct horse"), "password");
+    Check(passwords.Verify(code.ToLowerInvariant().Replace("-", "")), "recovery code, any case");
+    Check(!passwords.Verify("correct horsf") && !passwords.Verify(""), "wrong accepted");
+    try { passwords.SetPassword("abc"); throw new Exception("short password accepted"); }
+    catch (ArgumentException) { }
+    passwords.Clear();
+    Check(!passwords.Verify("correct horse") && !passwords.IsConfigured, "clear");
+}));
+
+await Test("guessing is delayed but never permanently blocked", () => Sync(() =>
+{
+    var clock = new FakeClock();
+    var throttle = new AttemptThrottle(clock);
+    for (var i = 0; i < 4; i++) throttle.RecordFailure();
+    Check(throttle.RemainingDelay == TimeSpan.Zero, "early delay");
+    for (var i = 0; i < 100; i++) throttle.RecordFailure();
+    Check(throttle.RemainingDelay == TimeSpan.FromSeconds(60), "cap");
+    clock.Now += TimeSpan.FromSeconds(61);
+    Check(throttle.RemainingDelay == TimeSpan.Zero, "expiry");
+}));
+
+await Test("pairing token is single use, expires, and dies after bad guesses", () => Sync(() =>
+{
+    var clock = new FakeClock();
+    var pairing = new PairingService(clock);
+    var token = pairing.Begin();
+    Check(pairing.TryConsume(token) && !pairing.TryConsume(token), "single use");
+    token = pairing.Begin();
+    clock.Now += TimeSpan.FromMinutes(3);
+    Check(!pairing.TryConsume(token), "expiry");
+    token = pairing.Begin();
+    for (var i = 0; i < 5; i++) pairing.TryConsume("nope");
+    Check(!pairing.TryConsume(token), "bad guesses");
+}));
+
+await Test("only local network addresses are accepted", () => Sync(() =>
+{
+    foreach (var ok in new[] { "127.0.0.1", "192.168.1.9", "10.1.2.3", "172.31.0.1", "::ffff:192.168.0.2", "fe80::1" })
+        Check(LocalNetwork.IsLocal(IPAddress.Parse(ok)), ok);
+    foreach (var no in new[] { "8.8.8.8", "172.32.0.1", "::ffff:1.1.1.1", "2001:4860::1" })
+        Check(!LocalNetwork.IsLocal(IPAddress.Parse(no)), no);
+}));
+
+await Test("mDNS recognises our queries and ignores junk", () => Sync(() =>
+{
+    var service = new Mdns.Service("RemoteLock-abc", Protocol.ServiceType, "remotelock-abc", 47850, ["id=abc"]);
+    byte[] Query(string name, byte type)
+    {
+        var o = new List<byte> { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+        foreach (var label in name.Split('.')) { o.Add((byte)label.Length); o.AddRange(Encoding.ASCII.GetBytes(label)); }
+        o.AddRange(new byte[] { 0, 0, type, 0, 1 });
+        return o.ToArray();
+    }
+    Check(Mdns.IsQueryFor(Query("_remotelock._tcp.local", 12), service), "PTR");
+    Check(!Mdns.IsQueryFor(Query("_printer._tcp.local", 12), service), "other service");
+    Check(!Mdns.IsQueryFor(Mdns.BuildResponse(service, IPAddress.Loopback, 120), service), "responses ignored");
+    Check(!Mdns.IsQueryFor(new byte[] { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12 }, service), "pointer loop");
+}));
+
+var store = new MemoryStore();
+var locks = new SimulatedLockController(locked: true);
+await using var server = await RemoteLockServer.StartAsync(new ServerOptions
+{
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test",
+});
+var phone = new Phone(server);
+
+await Test("an unknown phone is refused", async () =>
+{
+    using var c = await phone.ConnectAsync();
+    await c.Send(new { type = "auth", deviceId = "nobody", signature = phone.Sign(Protocol.AuthPayload(c.Nonce, server.Info.Fingerprint, "nobody")) });
+    Check((await c.Receive()).GetProperty("code").GetString() == "unauthorized", "expected refusal");
+});
+
+await Test("a command before authentication does nothing", async () =>
+{
+    using var c = await phone.ConnectAsync();
+    await c.Send(new { type = "command", command = "unlock", seq = 1, signature = phone.Sign(Protocol.CommandPayload(c.Nonce, 1, "unlock")) });
+    await c.Receive();
+    Check(locks.Status.Locked, "unlocked without authentication");
+});
+
+await Test("pairing with a wrong token registers nothing", async () =>
+{
+    server.BeginPairing(["127.0.0.1"]);
+    using var c = await phone.ConnectAsync();
+    await phone.SendPair(c, "wrong-token");
+    Check((await c.Receive()).GetProperty("code").GetString() == "pairing_failed", "expected failure");
+    Check(store.ListDevices().Count == 0, "device stored");
+});
+
+await Test("pair, reconnect, unlock, lock, receive pushes", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string deviceId;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        var ready = await c.Receive();
+        Check(ready.GetProperty("type").GetString() == "ready" && ready.GetProperty("locked").GetBoolean(), "ready");
+        deviceId = ready.GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(deviceId);
+    await phone.Command(d, "unlock", 1);
+    var seen = new[] { await d.Receive(), await d.Receive() };
+    Check(seen.Any(m => m.GetProperty("type").GetString() == "result" && m.GetProperty("ok").GetBoolean()), "result");
+    Check(seen.Any(m => m.GetProperty("type").GetString() == "status" && !m.GetProperty("locked").GetBoolean()), "push");
+    Check(!locks.Status.Locked, "still locked");
+
+    await locks.LockAsync(); // locked at the laptop
+    Check((await d.Receive()).GetProperty("locked").GetBoolean(), "local change pushed");
+
+    await phone.Command(d, "unlock", 1); // replayed sequence number
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && locks.Status.Locked, "replay accepted");
+
+    await d.Send(new { type = "command", command = "unlock", seq = 2, signature = phone.Sign("something else") });
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && locks.Status.Locked, "bad signature accepted");
+
+    locks.SetWindowsLocked(true);
+    Check((await d.Receive()).GetProperty("windowsLocked").GetBoolean(), "windows state");
+    await phone.Command(d, "unlock", 3);
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && locks.Status.Locked, "unlocked through Windows lock");
+    locks.SetWindowsLocked(false);
+    await d.Receive();
+
+    server.RemoveDevice(deviceId);
+    try
+    {
+        await phone.Command(d, "unlock", 4);
+        await d.Receive();
+    }
+    catch (Exception e) when (e is WebSocketException or JsonException or IOException or InvalidOperationException) { }
+    Check(locks.Status.Locked, "removed phone could still unlock");
+});
+
+await Test("web pages cannot open the socket", async () =>
+{
+    using var socket = phone.NewSocket();
+    socket.Options.SetRequestHeader("Origin", "https://example.com");
+    try { await socket.ConnectAsync(phone.Url, CancellationToken.None); throw new Exception("connected"); }
+    catch (WebSocketException) { }
+});
+
+await Test("certificate survives a restart", () => Sync(() =>
+{
+    var again = ServerCertificate.Fingerprint(ServerCertificate.LoadOrCreate(store, new PlainProtector()));
+    Check(again == server.Info.Fingerprint, "fingerprint changed");
+}));
+
+Console.WriteLine(failures == 0 ? "All tests passed." : $"{failures} test(s) failed.");
+return failures == 0 ? 0 : 1;
+
+sealed class FakeClock : TimeProvider
+{
+    public DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class Connection(ClientWebSocket socket) : IDisposable
+{
+    public string Nonce = "";
+
+    public Task Send(object message) => socket.SendAsync(
+        JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, CancellationToken.None);
+
+    public async Task<JsonElement> Receive()
+    {
+        var buffer = new byte[8192];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var result = await socket.ReceiveAsync(buffer, timeout.Token);
+        if (result.MessageType == WebSocketMessageType.Close) throw new InvalidOperationException("closed");
+        return JsonDocument.Parse(buffer.AsMemory(0, result.Count)).RootElement.Clone();
+    }
+
+    public void Dispose() => socket.Dispose();
+}
+
+sealed class Phone(RemoteLockServer server)
+{
+    private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    public string PublicKey => Base64Url.Encode(_key.ExportSubjectPublicKeyInfo());
+    public Uri Url => new($"wss://127.0.0.1:{server.Info.Port}{Protocol.Path}");
+
+    public string Sign(string payload) => Base64Url.Encode(_key.SignData(
+        Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
+
+    public ClientWebSocket NewSocket()
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+            certificate is not null &&
+            Base64Url.Encode(SHA256.HashData(certificate.GetRawCertData())) == server.Info.Fingerprint;
+        return socket;
+    }
+
+    public async Task<Connection> ConnectAsync()
+    {
+        var socket = NewSocket();
+        await socket.ConnectAsync(Url, CancellationToken.None);
+        var connection = new Connection(socket);
+        connection.Nonce = (await connection.Receive()).GetProperty("nonce").GetString()!;
+        return connection;
+    }
+
+    public async Task<Connection> AuthenticateAsync(string deviceId)
+    {
+        var c = await ConnectAsync();
+        await c.Send(new { type = "auth", deviceId, signature = Sign(Protocol.AuthPayload(c.Nonce, server.Info.Fingerprint, deviceId)) });
+        var ready = await c.Receive();
+        if (ready.GetProperty("type").GetString() != "ready") throw new Exception("auth failed");
+        return c;
+    }
+
+    public Task SendPair(Connection c, string token) => c.Send(new
+    {
+        type = "pair", token, deviceName = "Test phone", publicKey = PublicKey,
+        signature = Sign(Protocol.PairPayload(c.Nonce, server.Info.Fingerprint, token, PublicKey)),
+    });
+
+    public Task Command(Connection c, string command, long seq) =>
+        c.Send(new { type = "command", command, seq, signature = Sign(Protocol.CommandPayload(c.Nonce, seq, command)) });
+}

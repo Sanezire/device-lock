@@ -1,0 +1,159 @@
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using RemoteLock.Core;
+
+namespace RemoteLock.Server;
+
+/// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
+public sealed class ClientSession(
+    WebSocket socket, IStore store, PairingService pairing, ILockController locks,
+    SessionRegistry registry, ServerInfo info, ILogger logger)
+{
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(5);
+
+    private readonly SemaphoreSlim _sending = new(1, 1);
+    private readonly string _nonce = Base64Url.Encode(RandomNumberGenerator.GetBytes(32));
+    private long _lastSeq;
+
+    public PairedDevice? Device { get; private set; }
+
+    public async Task RunAsync(CancellationToken stopping)
+    {
+        try
+        {
+            await SendAsync(new ChallengeMessage(_nonce));
+            var hello = await ReceiveAsync(HandshakeTimeout, stopping);
+            if (hello is null) return;
+
+            Device = hello.Type switch { "pair" => Pair(hello), "auth" => Authenticate(hello), _ => null };
+            if (Device is null)
+            {
+                await SendAsync(new ErrorMessage(
+                    hello.Type == "pair" ? "pairing_failed" : "unauthorized",
+                    hello.Type == "pair" ? "That pairing code has expired. Show a new one on the laptop."
+                                         : "This phone is not paired with the laptop."));
+                await CloseAsync();
+                return;
+            }
+
+            store.TouchDevice(Device.Id, DateTimeOffset.UtcNow);
+            registry.Add(this);
+            var status = locks.Status;
+            await SendAsync(new ReadyMessage(Device.Id, info.LaptopName, status.Locked, status.WindowsLocked));
+            // The state may have changed between reading it and registering for pushes.
+            if (locks.Status != status) await SendStatusAsync(locks.Status);
+
+            while (await ReceiveAsync(IdleTimeout, stopping) is { } message)
+            {
+                // Removal on the laptop takes effect even if the socket has not closed yet.
+                if (store.GetDevice(Device.Id) is null) break;
+                if (message.Type == "ping") await SendAsync(new PongMessage());
+                else if (message.Type == "command") await SendAsync(await ExecuteAsync(message));
+            }
+            await CloseAsync();
+        }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException
+                                      or JsonException or ObjectDisposedException)
+        {
+            logger.LogDebug(e, "Phone connection ended");
+        }
+        finally
+        {
+            registry.Remove(this);
+        }
+    }
+
+    private PairedDevice? Pair(ClientMessage m)
+    {
+        if (m.Token is null || m.PublicKey is null || m.Signature is null) return null;
+        if (!DeviceSignature.IsValidPublicKey(m.PublicKey)) return null;
+        var payload = Protocol.PairPayload(_nonce, info.Fingerprint, m.Token, m.PublicKey);
+        if (!DeviceSignature.Verify(m.PublicKey, payload, m.Signature)) return null;
+        if (!pairing.TryConsume(m.Token)) return null;
+
+        var name = string.IsNullOrWhiteSpace(m.DeviceName) ? "Android phone" : m.DeviceName.Trim();
+        // Pairing the same phone again replaces its old entry.
+        foreach (var old in store.ListDevices().Where(d => d.PublicKey == m.PublicKey)) store.RemoveDevice(old.Id);
+        var device = new PairedDevice(Guid.NewGuid().ToString("N"), name[..Math.Min(name.Length, 60)],
+            m.PublicKey, DateTimeOffset.UtcNow, null);
+        store.AddDevice(device);
+        pairing.NotifyPaired(device);
+        return device;
+    }
+
+    private PairedDevice? Authenticate(ClientMessage m)
+    {
+        if (m.DeviceId is null || m.Signature is null) return null;
+        var device = store.GetDevice(m.DeviceId);
+        if (device is null) return null;
+        var payload = Protocol.AuthPayload(_nonce, info.Fingerprint, device.Id);
+        return DeviceSignature.Verify(device.PublicKey, payload, m.Signature) ? device : null;
+    }
+
+    private async Task<ResultMessage> ExecuteAsync(ClientMessage m)
+    {
+        if (m.Command is not ("lock" or "unlock") || m.Signature is null || m.Seq <= _lastSeq ||
+            !DeviceSignature.Verify(Device!.PublicKey, Protocol.CommandPayload(_nonce, m.Seq, m.Command), m.Signature))
+            return new(m.Seq, false, "The laptop rejected the command.");
+
+        _lastSeq = m.Seq;
+        logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
+        try
+        {
+            var outcome = await (m.Command == "lock" ? locks.LockAsync() : locks.UnlockAsync());
+            return new(m.Seq, outcome.Ok, outcome.Error);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "{Command} failed", m.Command);
+            return new(m.Seq, false, "The laptop could not complete that.");
+        }
+    }
+
+    public Task SendStatusAsync(LockStatus status) => SendAsync(new StatusMessage(status.Locked, status.WindowsLocked));
+
+    public void Abort() => socket.Abort();
+
+    private async Task SendAsync<T>(T message)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Protocol.Json);
+        await _sending.WaitAsync();
+        try
+        {
+            if (socket.State != WebSocketState.Open) return;
+            using var timeout = new CancellationTokenSource(SendTimeout);
+            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, timeout.Token);
+        }
+        finally { _sending.Release(); }
+    }
+
+    private async Task<ClientMessage?> ReceiveAsync(TimeSpan limit, CancellationToken stopping)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        timeout.CancelAfter(limit);
+        var buffer = new byte[Protocol.MaxMessageBytes];
+        var length = 0;
+        while (true)
+        {
+            var result = await socket.ReceiveAsync(buffer.AsMemory(length), timeout.Token);
+            if (result.MessageType != WebSocketMessageType.Text) return null;
+            length += result.Count;
+            if (result.EndOfMessage) break;
+            if (length == buffer.Length) return null; // oversized
+        }
+        return JsonSerializer.Deserialize<ClientMessage>(buffer.AsSpan(0, length), Protocol.Json);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived)) return;
+        using var timeout = new CancellationTokenSource(SendTimeout);
+        await _sending.WaitAsync();
+        try { await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token); }
+        finally { _sending.Release(); }
+    }
+}

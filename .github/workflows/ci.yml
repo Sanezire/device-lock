@@ -1,0 +1,103 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows app and protocol interop
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build
+        run: bash .github/scripts/run.sh dotnet build windows/RemoteLock.slnx -c Release
+      - name: Server and core tests
+        run: bash .github/scripts/run.sh dotnet run --project windows/tests/RemoteLock.Tests -c Release --no-build
+      - name: SQLite tests
+        run: bash .github/scripts/run.sh dotnet run --project windows/tests/RemoteLock.Data.Tests -c Release --no-build
+      - name: Publish single exe
+        run: >
+          bash .github/scripts/run.sh dotnet publish windows/src/RemoteLock.App -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Lock screen self-test and screenshots
+        shell: pwsh
+        run: |
+          $exe = "$PWD\publish\RemoteLock.exe"
+          New-Item -ItemType Directory -Force screenshots | Out-Null
+          $shots = Start-Process $exe -ArgumentList "--screenshots", "$PWD\screenshots" -PassThru
+          if (-not $shots.WaitForExit(60000)) { $shots.Kill(); throw "screenshots timed out" }
+          $test = Start-Process $exe -ArgumentList "--self-test", "$PWD\screenshots\self-test.txt" -PassThru
+          if (-not $test.WaitForExit(120000)) { $test.Kill(); throw "self-test timed out" }
+          $report = (Get-Content screenshots\self-test.txt) -join "%0A"
+          Write-Output "::notice title=Lock self-test::$report"
+          Get-ChildItem screenshots
+          if ($test.ExitCode -ne 0) { Write-Output "::error::$report"; exit 1 }
+          if ($shots.ExitCode -ne 0) { throw "screenshots failed" }
+      - name: Kotlin client against the Windows server
+        run: |
+          dotnet windows/tools/RemoteLock.DevHost/bin/Release/net10.0/RemoteLock.DevHost.dll --no-mdns --host 127.0.0.1 --uri-file pairing.txt &
+          for _ in $(seq 60); do [ -s pairing.txt ] && break; sleep 1; done
+          export PAIRING_URI="$(cat pairing.txt)"
+          cd android
+          bash ../.github/scripts/run.sh ./gradlew :protocol:test --no-daemon
+          # The live test must have run, not been skipped.
+          grep -q 'skipped="0"' protocol/build/test-results/test/*.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            publish/RemoteLock.exe
+            screenshots/
+
+  android:
+    name: Android app, tested on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build APKs and run unit tests
+        working-directory: android
+        run: bash ../.github/scripts/run.sh ./gradlew :protocol:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+      - name: Build test server
+        run: bash .github/scripts/run.sh dotnet build windows/tools/RemoteLock.DevHost -c Release
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: End to end on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: bash .github/scripts/run.sh bash .github/scripts/e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            screenshots/

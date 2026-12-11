@@ -1,0 +1,186 @@
+package com.sanezire.remotelock
+
+import android.app.Application
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.sanezire.remotelock.protocol.Credential
+import com.sanezire.remotelock.protocol.Event
+import com.sanezire.remotelock.protocol.LockClient
+import com.sanezire.remotelock.protocol.LockStatus
+import com.sanezire.remotelock.protocol.PairingInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Connection { Connecting, Online, Offline, Rejected }
+
+data class UiState(
+    val laptop: SavedLaptop? = null,
+    val connection: Connection = Connection.Offline,
+    val status: LockStatus? = null,
+    val found: List<FoundLaptop> = emptyList(),
+    val pairing: Boolean = false,
+    val busy: Boolean = false,
+    val message: String? = null,
+)
+
+class LockViewModel(app: Application) : AndroidViewModel(app) {
+    private val repository = LaptopRepository(app)
+    private val key by lazy { KeystoreKey() }
+    private val mutable = MutableStateFlow(UiState(laptop = repository.load()))
+    val state = mutable.asStateFlow()
+
+    private val discovery = Discovery(app) { found -> mutable.update { it.copy(found = found) } }
+    private var client: LockClient? = null
+    private var connectionJob: Job? = null
+    private var visible = false
+
+    /** The app connects only while it is on screen. */
+    fun onVisible() {
+        visible = true
+        discovery.start()
+        if (!mutable.value.pairing) restart()
+    }
+
+    fun onHidden() {
+        visible = false
+        discovery.stop()
+        if (!mutable.value.pairing) connectionJob?.cancel()
+    }
+
+    fun pair(code: String) {
+        val info = PairingInfo.parse(code.trim())
+        if (info == null) {
+            mutable.update { it.copy(message = "That isn't a RemoteLock pairing code.") }
+            return
+        }
+        val previous = connectionJob
+        mutable.update { it.copy(pairing = true, message = null) }
+        connectionJob = viewModelScope.launch {
+            previous?.cancelAndJoin()
+            var problem = "Couldn't reach ${info.laptopName}. Use the same Wi-Fi and allow RemoteLock in Windows Firewall."
+            var saved: SavedLaptop? = null
+            val credential = Credential.NewPairing(info.token, "${Build.MANUFACTURER} ${Build.MODEL}")
+            for (host in info.hosts) {
+                var answered = false
+                session(host, info.port, info.fingerprint, credential) { event ->
+                    when (event) {
+                        is Event.Ready -> {
+                            saved = SavedLaptop(info.laptopId, event.laptopName, info.hosts, info.port, info.fingerprint, event.deviceId)
+                            answered = true
+                            false
+                        }
+                        is Event.Rejected -> {
+                            problem = event.message
+                            answered = true
+                            false
+                        }
+                        else -> true
+                    }
+                }
+                if (answered) break
+            }
+            saved?.let(repository::save)
+            mutable.update {
+                it.copy(pairing = false, laptop = repository.load(), message = if (saved == null) problem else null)
+            }
+            connectionJob = null
+            if (visible) restart()
+        }
+    }
+
+    fun forget() {
+        connectionJob?.cancel()
+        repository.clear()
+        mutable.update { it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null) }
+    }
+
+    fun send(command: String) {
+        mutable.update { it.copy(busy = true, message = null) }
+        val target = client
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) { target?.send(command) }
+            if (sent == null) mutable.update { it.copy(busy = false, message = "Not connected to the laptop.") }
+        }
+    }
+
+    fun showMessage(text: String) = mutable.update { it.copy(message = text) }
+
+    private fun restart() {
+        val previous = connectionJob
+        connectionJob = viewModelScope.launch {
+            previous?.cancelAndJoin()
+            maintainConnection()
+        }
+    }
+
+    private suspend fun maintainConnection() {
+        var wait = 1_000L
+        while (true) {
+            val laptop = repository.load() ?: return
+            // Prefer where the laptop is advertising now; fall back to the addresses from pairing.
+            val here = mutable.value.found.firstOrNull { it.id == laptop.id }
+            val targets = (listOfNotNull(here?.let { it.host to it.port }) + laptop.hosts.map { it to laptop.port }).distinct()
+            var connected = false
+            var rejected = false
+            for ((host, port) in targets) {
+                mutable.update { it.copy(connection = Connection.Connecting) }
+                session(host, port, laptop.fingerprint, Credential.Paired(laptop.deviceId)) { event ->
+                    when (event) {
+                        is Event.Ready -> {
+                            connected = true
+                            wait = 1_000L
+                            repository.save(laptop.copy(name = event.laptopName, hosts = (listOf(host) + laptop.hosts).distinct().take(4), port = port))
+                            mutable.update {
+                                it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
+                            }
+                        }
+                        is Event.Status -> mutable.update { it.copy(status = event.status) }
+                        is Event.Result -> mutable.update { it.copy(busy = false, message = event.error) }
+                        is Event.Rejected -> rejected = true
+                        is Event.Closed -> {}
+                    }
+                    true
+                }
+                if (connected || rejected) break
+            }
+            if (rejected) {
+                mutable.update { it.copy(connection = Connection.Rejected, status = null, busy = false) }
+                return
+            }
+            mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false) }
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(10_000L)
+        }
+    }
+
+    /** Runs one connection until it closes or [handle] returns false. */
+    private suspend fun session(host: String, port: Int, fingerprint: String, credential: Credential, handle: (Event) -> Boolean) {
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val connection = withContext(Dispatchers.IO) {
+            LockClient(host, port, fingerprint, credential, key) { events.trySend(it) }
+        }
+        client = connection
+        try {
+            for (event in events) {
+                if (!handle(event) || event is Event.Closed) break
+            }
+        } finally {
+            if (client === connection) client = null
+            connection.close()
+        }
+    }
+
+    override fun onCleared() {
+        discovery.stop()
+        client?.close()
+    }
+}
