@@ -2,6 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Foreground="White" FontFamily="{StaticResource Display}" Focusable="False">
+    <!-- Elements that fade in start at 0.4% opacity, not 0: invisible, but WPF still draws and caches
+         them up front, instead of stalling the moment each one first appears. -->
     <Grid x:Name="Root" ClipToBounds="True" Background="Black">
         <!-- Blurred desktop snapshot, then a near-black veil. -->
         <!-- The snapshot is only 160 px wide, so stretching it smoothly already blurs it: no live blur needed. -->
@@ -11,7 +13,7 @@
         <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False">
             <Rectangle.CacheMode><BitmapCache /></Rectangle.CacheMode>
         </Rectangle>
-        <Grid x:Name="Sweep" Height="40" VerticalAlignment="Top" Opacity="0" Margin="0,-20,0,0" IsHitTestVisible="False">
+        <Grid x:Name="Sweep" Height="40" VerticalAlignment="Top" Opacity="0.004" Margin="0,-20,0,0" IsHitTestVisible="False">
             <Grid.RenderTransform><TranslateTransform x:Name="SweepMove" /></Grid.RenderTransform>
             <Grid.CacheMode><BitmapCache /></Grid.CacheMode>
             <Rectangle Fill="{StaticResource SweepGlow}" />
@@ -19,7 +21,7 @@
         </Grid>
 
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Viewbox x:Name="Logo" Width="170" Height="178" RenderTransformOrigin="0.5,0.5" Opacity="0">
+            <Viewbox x:Name="Logo" Width="170" Height="178" RenderTransformOrigin="0.5,0.5" Opacity="0.004">
                 <Viewbox.CacheMode><BitmapCache RenderAtScale="1.25" /></Viewbox.CacheMode>
                 <Viewbox.RenderTransform><ScaleTransform x:Name="LogoScale" ScaleX="0.82" ScaleY="0.82" /></Viewbox.RenderTransform>
                 <Canvas Width="170" Height="178">
@@ -31,7 +33,7 @@
                     <Path x:Name="Bolt" Data="M90,58 L62,92 H76 L64,116 L94,80 H80 Z" Fill="{StaticResource Red}" Stroke="#0A0A0C" StrokeThickness="2" StrokeLineJoin="Round">
                         <Path.Effect><DropShadowEffect x:Name="BoltGlow" Color="#FF2D46" BlurRadius="16" ShadowDepth="0" Opacity="0" /></Path.Effect>
                     </Path>
-                    <Canvas x:Name="Sparks" Opacity="0">
+                    <Canvas x:Name="Sparks" Opacity="0.004">
                         <Path Data="M144,44 L152,36 L148,32 L157,22" Stroke="{StaticResource Red}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         <Path Data="M6,122 L-2,128 L2,133 L-7,142" Stroke="{StaticResource Red}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         <Path Data="M75,162 L70,168 L76,170" Stroke="{StaticResource Red}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
@@ -39,7 +41,7 @@
                 </Canvas>
             </Viewbox>
 
-            <Border x:Name="TitleWrap" Margin="0,18,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
+            <Border x:Name="TitleWrap" Margin="0,18,0,0" Opacity="0.004" RenderTransformOrigin="0.5,0.5">
                 <!-- Cached once, so scaling and shaking it doesn't redraw the glow every frame. -->
                 <Border.CacheMode><BitmapCache /></Border.CacheMode>
                 <Border.RenderTransform>
@@ -53,7 +55,7 @@
                 </TextBlock>
             </Border>
 
-            <StackPanel x:Name="Subtitle" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Opacity="0">
+            <StackPanel x:Name="Subtitle" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Opacity="0.004">
                 <StackPanel.RenderTransform><TranslateTransform x:Name="SubtitleMove" Y="12" /></StackPanel.RenderTransform>
                 <Rectangle Width="48" Height="2" Fill="{StaticResource Red}" VerticalAlignment="Center" RenderTransformOrigin="1,0.5">
                     <Rectangle.RenderTransform><ScaleTransform x:Name="LeftLine" ScaleX="0" /></Rectangle.RenderTransform>
@@ -66,6 +68,6 @@
         </StackPanel>
 
         <TextBlock x:Name="Hint" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,44" FontSize="14"
-                   Foreground="{StaticResource Muted}" Opacity="0" />
+                   Foreground="{StaticResource Muted}" Opacity="0.004" />
     </Grid>
 </UserControl>

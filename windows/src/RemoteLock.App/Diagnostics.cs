@@ -95,6 +95,15 @@ internal static class Diagnostics
                 Check(Native.InputDesktopName() == Native.DefaultDesktop, "back on the normal desktop");
                 Check(!fellBack, "no fallback after a normal unlock");
 
+                // Let one intro play out and report its measured frame rate.
+                Check((await locks.LockAsync(30)).Ok, "lock for the intro");
+                await Task.Delay(6000);
+                Check((await locks.UnlockAsync()).Ok, "unlock after the intro");
+                var log = Path.Combine(folder, "remotelock.log");
+                var line = File.Exists(log) ? File.ReadLines(log).LastOrDefault(l => l.Contains("Intro:")) : null;
+                lines.Add($"info {line?.Substring(line.IndexOf("Intro:")) ?? "intro did not report a frame rate"}");
+                Check(line is not null, "intro started and finished on the lock desktop");
+
                 Check((await locks.LockAsync(30)).Ok, "lock again");
                 if (locks.LockScreenProcessId is { } id) Process.GetProcessById(id).Kill();
                 for (var i = 0; i < 50 && locks.Status.Locked; i++) await Task.Delay(100);

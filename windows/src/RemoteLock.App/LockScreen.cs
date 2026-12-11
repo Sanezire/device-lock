@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using RemoteLock.Core;
@@ -72,6 +73,26 @@ public static class LockScreen
                 window.IntroSkipRequested += () => windows.ForEach(w => w.SkipIntro());
                 window.Loaded += (_, _) => window.ShowIntro(appearance.Owner, isMain ? backdrop : null, isMain ? sound : null);
             }
+            // The timeline used to start on Loaded, while Windows was still switching desktops, so its
+            // first moments played unseen. Wait until this desktop is the visible one and every window has
+            // drawn, then start all screens together. Never wait more than 3 s.
+            var since = DateTime.UtcNow;
+            var gate = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+            gate.Tick += (_, _) =>
+            {
+                var onScreen = Native.InputDesktopName() == desktopName && windows.All(w => w.IntroDrawn);
+                if (!onScreen && DateTime.UtcNow - since < TimeSpan.FromSeconds(3)) return;
+                gate.Stop();
+                // One more frame so the first animated frame isn't the one that pays for the switch.
+                EventHandler? next = null;
+                next = (_, _) =>
+                {
+                    CompositionTarget.Rendering -= next;
+                    windows.ForEach(w => w.StartIntro());
+                };
+                CompositionTarget.Rendering += next;
+            };
+            gate.Start();
         }
         main.Loaded += (_, _) =>
         {

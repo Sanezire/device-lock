@@ -23,6 +23,8 @@ public static class AppData
 
 public static class Log
 {
+    public static void Info(string message) => Error(message);
+
     public static void Error(string message, Exception? error = null)
     {
         try

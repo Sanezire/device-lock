@@ -51,13 +51,26 @@ public partial class LockWindow : Window
 
     public bool IntroShowing => Intro.Visibility == Visibility.Visible;
 
+    /// <summary>Shows the intro's first frame. <see cref="StartIntro"/> sets it moving.</summary>
     public void ShowIntro(string owner, BitmapSource? backdrop, System.Media.SoundPlayer? sound, bool animate = true)
     {
         Intro.Configure(owner, backdrop);
         Intro.Visibility = Visibility.Visible;
-        if (animate) Intro.Play(sound);
-        else Intro.ShowFinal();
+        _introSound = sound;
+        if (!animate) { Intro.ShowFinal(); return; }
+        ContentRendered += (_, _) => IntroDrawn = true;
+        if (IsVisible) Dispatcher.BeginInvoke(() => IntroDrawn = true, DispatcherPriority.ContextIdle);
     }
+
+    /// <summary>True once the window has drawn the intro's first frame.</summary>
+    public bool IntroDrawn { get; private set; }
+
+    public void StartIntro()
+    {
+        if (IntroShowing) Intro.Play(_introSound);
+    }
+
+    private System.Media.SoundPlayer? _introSound;
 
     public void SkipIntro() => Intro.Skip();
 
