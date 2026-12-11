@@ -48,10 +48,9 @@ public partial class IntroView : UserControl
     /// <summary>The intro starts fading: whatever is behind it must be visible from now on.</summary>
     public event Action? Revealing;
 
-    public void Configure(string owner, BitmapSource? backdrop)
+    public void Configure(string owner)
     {
         Owner.Text = string.IsNullOrWhiteSpace(owner) ? "Iraac" : owner.Trim();
-        Backdrop.Source = backdrop;
     }
 
     /// <param name="sound">Only one screen plays the sound.</param>
@@ -67,7 +66,7 @@ public partial class IntroView : UserControl
         {
             // Animations are turned off in Windows: show the finished frame briefly instead.
             ShowFinal();
-            Add(this, OpacityProperty, (2.2, 1), (2.5, 0));
+            Add(this, OpacityProperty, (0, 1), (2.2, 1), (2.5, 0));
             After(2.2, () => Revealing?.Invoke());
             Finish(2.5);
             return;
@@ -76,7 +75,7 @@ public partial class IntroView : UserControl
 
         var height = ActualHeight > 0 ? ActualHeight : 1080;
         // The sound charges up and peaks at 1.8 s, then cuts out: the name lands on that peak.
-        if (Raw.Visibility == Visibility.Visible) Add(Raw, OpacityProperty, (0, 1), (0.35, 0));
+        Add(this, OpacityProperty, (0, Hidden), (0.35, 1), (3.8, 1), (Total, 0));
         Add(Sweep, OpacityProperty, (0.15, Hidden), (0.2, 1), (0.9, 1), (0.95, 0));
         Add(SweepMove, TranslateTransform.YProperty, (0.15, 0), (0.9, height));
         // Logo flickers on like a light that's struggling, then holds.
@@ -95,7 +94,6 @@ public partial class IntroView : UserControl
         Add(LeftLine, ScaleTransform.ScaleXProperty, (2.1, 0), (2.5, 1));
         Add(RightLine, ScaleTransform.ScaleXProperty, (2.1, 0), (2.5, 1));
         Add(Hint, OpacityProperty, (2.5, Hidden), (2.8, 1));
-        Add(this, OpacityProperty, (3.8, 1), (Total, 0));
         After(3.8, () => Revealing?.Invoke());
         Finish(Total);
     }
@@ -129,7 +127,6 @@ public partial class IntroView : UserControl
             var dpi = VisualTreeHelper.GetDpi(this);
             Baked.Source = Snap(Layers, ActualWidth, ActualHeight, dpi);
             if (Baked.Source is null) return;
-            if (Backdrop.Source is { } raw) { Raw.Source = raw; Raw.Visibility = Visibility.Visible; Raw.Opacity = 1; }
             Baked.Visibility = Visibility.Visible;
             Layers.Visibility = Visibility.Collapsed;
 
@@ -199,6 +196,7 @@ public partial class IntroView : UserControl
     /// <summary>The last frame, for screenshots and when animations are off.</summary>
     public void ShowFinal()
     {
+        Opacity = 1;
         Logo.Opacity = 1; LogoScale.ScaleX = LogoScale.ScaleY = 1; Hex.StrokeDashOffset = 0;
         Sparks.Opacity = 0.4; TitleWrap.Opacity = 1; TitleScale.ScaleX = 1;
         Subtitle.Opacity = 1; SubtitleMove.Y = 0; LeftLine.ScaleX = RightLine.ScaleX = 1; Hint.Opacity = 1;

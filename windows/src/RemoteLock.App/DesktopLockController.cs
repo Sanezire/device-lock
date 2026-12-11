@@ -23,7 +23,6 @@ public sealed class DesktopLockController : ILockController, IDisposable
     private readonly Action _fallback;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Session? _session;
-    private BitmapSource? _desktopShot;
     private OutroWindow? _outro;
 
     public DesktopLockController(PasswordService passwords, Dispatcher ui, Action? fallback = null)
@@ -52,16 +51,6 @@ public sealed class DesktopLockController : ILockController, IDisposable
             if (Status.WindowsLocked) return LockOutcome.Fail("Windows is already locked.");
 
             CancelOutro();
-            var look = LockAppearance.Load(_passwords.Store);
-            _desktopShot = null;
-            if (look.Intro || look.Outro)
-                await Task.Run(() =>
-                {
-                    using var full = Snapshot.CapturePrimary();
-                    if (full is null) return;
-                    if (look.Intro) IntroBackdrop.Save(full);
-                    if (look.Outro) _desktopShot = Snapshot.ToSource(full);
-                });
             var session = await Task.Run(() => Start(testSeconds));
             if (session is null) return LockOutcome.Fail("The lock screen could not start.");
             _session = session;
@@ -155,11 +144,10 @@ public sealed class DesktopLockController : ILockController, IDisposable
         {
             var look = LockAppearance.Load(_passwords.Store);
             if (!look.Outro) return;
-            var shot = _desktopShot;
             var shown = _ui.InvokeAsync(async () =>
             {
                 _outro?.Close();
-                var window = new OutroWindow(look, shot, by);
+                var window = new OutroWindow(look, by);
                 window.Closed += (_, _) => { if (_outro == window) _outro = null; };
                 _outro = window;
                 await window.ShowCoveringAsync();

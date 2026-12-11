@@ -2,11 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Iraac's Lock" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
-        ShowActivated="False" Width="1280" Height="720" Background="#060607"
+        ShowActivated="False" Width="1280" Height="720" AllowsTransparency="True" Background="Transparent"
         Foreground="{StaticResource Text}" FontFamily="{StaticResource Display}" UseLayoutRounding="True">
     <Grid x:Name="Root" ClipToBounds="True">
-        <!-- What the desktop looked like when it was locked; the doors open onto it. -->
-        <Image x:Name="Desktop" Stretch="Fill" />
+        <!-- The window is see-through, so the doors open straight onto the real desktop. -->
 
         <Grid>
             <Grid.RowDefinitions>

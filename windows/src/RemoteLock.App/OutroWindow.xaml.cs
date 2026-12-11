@@ -21,10 +21,9 @@ public partial class OutroWindow : Window
     private DateTime _waitingSince;
     private bool _started;
 
-    public OutroWindow(LockAppearance look, BitmapSource? desktop, string by)
+    public OutroWindow(LockAppearance look, string by)
     {
         InitializeComponent();
-        Desktop.Source = desktop;
         Spaced.SetText(Granted, "ACCESS GRANTED");
         Welcome.Text = $"Welcome back, {look.Owner}";
         Spaced.SetText(SourceText, by);
