@@ -170,7 +170,9 @@ class CallController(
         main.postDelayed(::pollStats, 250)
     }
 
-    private fun fail(reason: String) = main.post { if (!closed) listener.onFailed(reason) }
+    private fun fail(reason: String) {
+        main.post { if (!closed) listener.onFailed(reason) }
+    }
 
     private inner class Observer : PeerConnection.Observer {
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
