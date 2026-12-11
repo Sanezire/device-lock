@@ -11,14 +11,28 @@ using System.Windows.Threading;
 namespace RemoteLock.App;
 
 /// <summary>
-/// The "Iraac has locked this device" intro. About 4.6 s; the title lands on the peak of the
-/// 2.5 s charge-up sound. Any key or click ends it early.
+/// The "Iraac has locked this device" intro. About 4.2 s; the title lands on the peak of the
+/// charge-up sound at 1.8 s. Any key or click ends it early.
 /// </summary>
 public partial class IntroView : UserControl
 {
-    private const double Total = 4.6;
+    private const double Total = 4.2;
     private bool _running;
     private System.Media.SoundPlayer? _sound;
+
+    /// <summary>Loads the sound off the UI thread so starting it never stalls the first frames.</summary>
+    public static Task<System.Media.SoundPlayer?> PreloadSound() => Task.Run(() =>
+    {
+        try
+        {
+            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("lock-crackle.wav");
+            if (stream is null) return null;
+            var player = new System.Media.SoundPlayer(stream);
+            player.Load();
+            return player;
+        }
+        catch (Exception e) { Log.Error("Lock sound failed to load", e); return null; }
+    });
 
     public IntroView()
     {
@@ -36,7 +50,7 @@ public partial class IntroView : UserControl
     }
 
     /// <param name="sound">Only one screen plays the sound.</param>
-    public void Play(bool sound)
+    public void Play(System.Media.SoundPlayer? sound)
     {
         _running = true;
         if (!SystemParameters.ClientAreaAnimation)
@@ -47,32 +61,30 @@ public partial class IntroView : UserControl
             Finish(2.5);
             return;
         }
-        if (sound) PlaySound();
+        PlaySound(sound);
 
         var height = ActualHeight > 0 ? ActualHeight : 1080;
-        Add(Veil, OpacityProperty, (0, 0), (0.4, 0.86));
-        Add(Sweep, OpacityProperty, (0.2, 0), (0.25, 1), (1.0, 1), (1.05, 0));
-        Add(SweepMove, TranslateTransform.YProperty, (0.2, 0), (1.0, height));
+        // The sound charges up and peaks at 1.8 s, then cuts out: the name lands on that peak.
+        Add(Veil, OpacityProperty, (0, 0), (0.35, 0.86));
+        Add(Sweep, OpacityProperty, (0.15, 0), (0.2, 1), (0.9, 1), (0.95, 0));
+        Add(SweepMove, TranslateTransform.YProperty, (0.15, 0), (0.9, height));
         // Logo flickers on like a light that's struggling, then holds.
-        Add(Logo, OpacityProperty, (0.35, 0), (0.45, 1), (0.5, 0.15), (0.6, 1), (0.65, 0.35), (0.75, 1));
-        Add(LogoScale, ScaleTransform.ScaleXProperty, (0.35, 0.82), (0.75, 1));
-        Add(LogoScale, ScaleTransform.ScaleYProperty, (0.35, 0.82), (0.75, 1));
-        Add(Hex, Shape.StrokeDashOffsetProperty, (0.35, 120), (1.1, 0));
-        // The bolt flashes as the charge builds.
-        Add(BoltGlow, DropShadowEffect.OpacityProperty, (1.0, 0), (1.05, 1), (1.15, 0), (1.5, 0), (1.55, 1), (1.7, 0), (2.4, 0), (2.45, 1), (2.8, 0.3));
-        Add(Sparks, OpacityProperty, (0.75, 0), (0.8, 1), (0.9, 0), (1.0, 1), (1.1, 0.25), (2.4, 0.25), (2.45, 1), (2.6, 0.4));
-        // The name slams in on the peak of the sound.
-        Add(TitleWrap, OpacityProperty, (1.9, 0), (2.45, 1));
-        Add(TitleScale, ScaleTransform.ScaleXProperty, (1.9, 1.6), (2.45, 1));
-        Add(TitleBlur, BlurEffect.RadiusProperty, (1.9, 14), (2.45, 0));
-        Add(TitleShake, TranslateTransform.XProperty, (2.55, 0), (2.6, -6), (2.65, 4), (2.7, 0));
-        Add(TitleGlow, DropShadowEffect.BlurRadiusProperty, (2.45, 80), (2.9, 40));
-        Add(Subtitle, OpacityProperty, (2.6, 0), (3.0, 1));
-        Add(SubtitleMove, TranslateTransform.YProperty, (2.6, 12), (3.0, 0));
-        Add(LeftLine, ScaleTransform.ScaleXProperty, (2.7, 0), (3.1, 1));
-        Add(RightLine, ScaleTransform.ScaleXProperty, (2.7, 0), (3.1, 1));
-        Add(Hint, OpacityProperty, (3.1, 0), (3.4, 1));
-        Add(this, OpacityProperty, (4.2, 1), (Total, 0));
+        Add(Logo, OpacityProperty, (0.3, 0), (0.4, 1), (0.45, 0.15), (0.55, 1), (0.6, 0.35), (0.7, 1));
+        Add(LogoScale, ScaleTransform.ScaleXProperty, (0.3, 0.82), (0.7, 1));
+        Add(LogoScale, ScaleTransform.ScaleYProperty, (0.3, 0.82), (0.7, 1));
+        Add(Hex, Shape.StrokeDashOffsetProperty, (0.3, 120), (1.0, 0));
+        // The bolt flashes harder as the charge builds.
+        Add(BoltGlow, DropShadowEffect.OpacityProperty, (0.8, 0), (0.85, 0.6), (0.95, 0), (1.2, 0), (1.25, 0.8), (1.35, 0), (1.75, 0), (1.8, 1), (2.2, 0.3));
+        Add(Sparks, OpacityProperty, (0.7, 0), (0.75, 1), (0.85, 0), (0.95, 1), (1.05, 0.25), (1.75, 0.25), (1.8, 1), (2.0, 0.4));
+        Add(TitleWrap, OpacityProperty, (1.35, 0), (1.8, 1));
+        Add(TitleScale, ScaleTransform.ScaleXProperty, (1.35, 1.6), (1.8, 1));
+        Add(TitleShake, TranslateTransform.XProperty, (1.85, 0), (1.9, -6), (1.95, 4), (2.0, 0));
+        Add(Subtitle, OpacityProperty, (2.0, 0), (2.4, 1));
+        Add(SubtitleMove, TranslateTransform.YProperty, (2.0, 12), (2.4, 0));
+        Add(LeftLine, ScaleTransform.ScaleXProperty, (2.1, 0), (2.5, 1));
+        Add(RightLine, ScaleTransform.ScaleXProperty, (2.1, 0), (2.5, 1));
+        Add(Hint, OpacityProperty, (2.5, 0), (2.8, 1));
+        Add(this, OpacityProperty, (3.8, 1), (Total, 0));
         Finish(Total);
     }
 
@@ -103,19 +115,15 @@ public partial class IntroView : UserControl
     public void ShowFinal()
     {
         Logo.Opacity = 1; LogoScale.ScaleX = LogoScale.ScaleY = 1; Hex.StrokeDashOffset = 0;
-        Sparks.Opacity = 0.4; TitleWrap.Opacity = 1; TitleScale.ScaleX = 1; TitleBlur.Radius = 0;
+        Sparks.Opacity = 0.4; TitleWrap.Opacity = 1; TitleScale.ScaleX = 1;
         Subtitle.Opacity = 1; SubtitleMove.Y = 0; LeftLine.ScaleX = RightLine.ScaleX = 1; Hint.Opacity = 1;
     }
 
-    private void PlaySound()
+    private void PlaySound(System.Media.SoundPlayer? sound)
     {
-        try
-        {
-            var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("lock-crackle.wav");
-            if (stream is null) return;
-            _sound = new System.Media.SoundPlayer(stream);
-            _sound.Play();
-        }
+        if (sound is null) return;
+        _sound = sound;
+        try { sound.Play(); }
         catch (Exception e) { Log.Error("Lock sound failed", e); }
     }
 

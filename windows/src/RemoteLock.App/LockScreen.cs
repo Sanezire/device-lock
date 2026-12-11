@@ -45,6 +45,7 @@ public static class LockScreen
 
         var main = windows[0];
         var backdrop = appearance.Intro ? IntroBackdrop.Take() : null;
+        var sound = appearance.Intro && appearance.Sound ? IntroView.PreloadSound().GetAwaiter().GetResult() : null;
         if (appearance.Intro)
         {
             for (var i = 0; i < windows.Count; i++)
@@ -52,7 +53,7 @@ public static class LockScreen
                 var window = windows[i];
                 var isMain = i == 0;
                 window.IntroSkipRequested += () => windows.ForEach(w => w.SkipIntro());
-                window.Loaded += (_, _) => window.ShowIntro(appearance.Owner, isMain ? backdrop : null, isMain && appearance.Sound);
+                window.Loaded += (_, _) => window.ShowIntro(appearance.Owner, isMain ? backdrop : null, isMain ? sound : null);
             }
         }
         main.Loaded += (_, _) =>

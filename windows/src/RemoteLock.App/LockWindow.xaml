@@ -9,12 +9,15 @@
         <Grid x:Name="Root" Background="#060607" ClipToBounds="True">
             <Image x:Name="Wallpaper" Stretch="UniformToFill" />
             <Rectangle x:Name="Scrim" Fill="#B3000000" Visibility="Collapsed" />
-            <Rectangle Fill="{StaticResource GridLines}" />
-            <Ellipse Width="640" Height="640" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-120,0"
-                     Fill="{StaticResource Red}" Opacity="0.3" IsHitTestVisible="False">
-                <Ellipse.Effect><BlurEffect Radius="160" RenderingBias="Performance" /></Ellipse.Effect>
-            </Ellipse>
-            <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False" />
+            <!-- Static layers are rasterised once (BitmapCache) so nothing above them forces a redraw. -->
+            <Rectangle Fill="{StaticResource GridLines}">
+                <Rectangle.CacheMode><BitmapCache /></Rectangle.CacheMode>
+            </Rectangle>
+            <Ellipse Width="980" Height="980" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-380,0"
+                     Fill="{StaticResource Bloom}" Opacity="0.6" IsHitTestVisible="False" />
+            <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False">
+                <Rectangle.CacheMode><BitmapCache /></Rectangle.CacheMode>
+            </Rectangle>
 
             <!-- Top status bar -->
             <Border VerticalAlignment="Top" Height="56" Background="#99000000" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">

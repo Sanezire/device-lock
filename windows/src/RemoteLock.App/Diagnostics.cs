@@ -20,7 +20,7 @@ internal static class Diagnostics
         var appearance = LockAppearance.Load(store);
         Capture(new LockWindow(appearance, passwords), Path.Combine(folder, "lock-screen.png"), 1280, 720);
         var intro = new LockWindow(appearance, passwords);
-        intro.ShowIntro(appearance.Owner, null, playSound: false, animate: false);
+        intro.ShowIntro(appearance.Owner, null, sound: null, animate: false);
         Capture(intro, Path.Combine(folder, "intro.png"), 1280, 720);
         Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 640, 780);
 

@@ -2,7 +2,9 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Shell;
 using System.Windows.Media;
 
 namespace RemoteLock.App;
@@ -78,32 +80,51 @@ public static class Spaced
     public static void SetText(DependencyObject d, string? value) => d.SetValue(TextProperty, value);
 }
 
-/// <summary>Dark title bar everywhere; frosted acrylic backdrop on Windows 11.</summary>
+/// <summary>
+/// Black and red title bar drawn by the app, a red window border, and on Windows 11 a frosted
+/// acrylic backdrop behind the window.
+/// </summary>
 public static class Glass
 {
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Margins { public int Left, Right, Top, Bottom; }
+    private const int DarkMode = 20, CornerPreference = 33, BorderColor = 34, BackdropType = 38;
 
-    public static void Apply(Window window) => window.SourceInitialized += (_, _) =>
+    private static bool Acrylic => Environment.OSVersion.Version.Build >= 22621;
+
+    public static void Apply(Window window)
     {
-        try
+        window.Template = (ControlTemplate)window.FindResource("GameWindowTemplate");
+        WindowChrome.SetWindowChrome(window, new WindowChrome
         {
-            var hwnd = new WindowInteropHelper(window).Handle;
-            var dark = 1;
-            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); // immersive dark mode
-            if (Environment.OSVersion.Version.Build < 22621) return;
-            var acrylic = 3;
-            if (DwmSetWindowAttribute(hwnd, 38, ref acrylic, sizeof(int)) != 0) return; // system backdrop type
-            var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            DwmExtendFrameIntoClientArea(hwnd, ref margins);
-            HwndSource.FromHwnd(hwnd)!.CompositionTarget!.BackgroundColor = Colors.Transparent;
-            window.Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x0A, 0x0A, 0x0C));
-        }
-        catch (Exception e) { Log.Error("Glass effect unavailable", e); }
-    };
+            CaptionHeight = 40,
+            ResizeBorderThickness = new Thickness(6),
+            GlassFrameThickness = Acrylic ? new Thickness(-1) : new Thickness(0),
+            UseAeroCaptionButtons = false,
+            CornerRadius = new CornerRadius(0),
+        });
+        window.CommandBindings.Add(new CommandBinding(SystemCommands.CloseWindowCommand, (_, _) => SystemCommands.CloseWindow(window)));
+        window.CommandBindings.Add(new CommandBinding(SystemCommands.MinimizeWindowCommand, (_, _) => SystemCommands.MinimizeWindow(window)));
+        window.CommandBindings.Add(new CommandBinding(SystemCommands.MaximizeWindowCommand, (_, _) => SystemCommands.MaximizeWindow(window)));
+        window.CommandBindings.Add(new CommandBinding(SystemCommands.RestoreWindowCommand, (_, _) => SystemCommands.RestoreWindow(window)));
+
+        window.SourceInitialized += (_, _) =>
+        {
+            try
+            {
+                var hwnd = new WindowInteropHelper(window).Handle;
+                Set(hwnd, DarkMode, 1);
+                Set(hwnd, CornerPreference, 1);           // square corners suit the angular look
+                Set(hwnd, BorderColor, 0x002A10E8);        // red, as 0x00BBGGRR
+                if (!Acrylic || Set(hwnd, BackdropType, 3) != 0) return;
+                HwndSource.FromHwnd(hwnd)!.CompositionTarget!.BackgroundColor = Colors.Transparent;
+                window.Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x0A, 0x0A, 0x0C));
+            }
+            catch (Exception e) { Log.Error("Window styling unavailable", e); }
+        };
+    }
+
+    private static int Set(IntPtr hwnd, int attribute, int value) => DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
 }
 
 /// <summary>Small dark dialogs built in code.</summary>

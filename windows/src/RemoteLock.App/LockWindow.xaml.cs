@@ -51,11 +51,11 @@ public partial class LockWindow : Window
 
     public bool IntroShowing => Intro.Visibility == Visibility.Visible;
 
-    public void ShowIntro(string owner, BitmapSource? backdrop, bool playSound, bool animate = true)
+    public void ShowIntro(string owner, BitmapSource? backdrop, System.Media.SoundPlayer? sound, bool animate = true)
     {
         Intro.Configure(owner, backdrop);
         Intro.Visibility = Visibility.Visible;
-        if (animate) Intro.Play(playSound);
+        if (animate) Intro.Play(sound);
         else Intro.ShowFinal();
     }
 

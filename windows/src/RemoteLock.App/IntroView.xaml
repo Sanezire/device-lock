@@ -4,21 +4,23 @@
              Foreground="White" FontFamily="{StaticResource Display}" Focusable="False">
     <Grid x:Name="Root" ClipToBounds="True" Background="Black">
         <!-- Blurred desktop snapshot, then a near-black veil. -->
-        <Image x:Name="Backdrop" Stretch="UniformToFill" Margin="-60">
-            <Image.Effect><BlurEffect Radius="40" KernelType="Gaussian" RenderingBias="Performance" /></Image.Effect>
-        </Image>
+        <!-- The snapshot is only 160 px wide, so stretching it smoothly already blurs it: no live blur needed. -->
+        <Image x:Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
         <Rectangle x:Name="Veil" Fill="#000000" Opacity="0.86" />
-        <Ellipse x:Name="Glow" Width="760" Height="400" Fill="{StaticResource Red}" Opacity="0.22" IsHitTestVisible="False">
-            <Ellipse.Effect><BlurEffect Radius="140" RenderingBias="Performance" /></Ellipse.Effect>
-        </Ellipse>
-        <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False" />
-        <Rectangle x:Name="Sweep" Height="3" VerticalAlignment="Top" Fill="{StaticResource Red}" Opacity="0">
-            <Rectangle.RenderTransform><TranslateTransform x:Name="SweepMove" /></Rectangle.RenderTransform>
-            <Rectangle.Effect><DropShadowEffect Color="#E8102A" BlurRadius="30" ShadowDepth="0" Opacity="1" /></Rectangle.Effect>
+        <Ellipse x:Name="Glow" Width="900" Height="520" Fill="{StaticResource Bloom}" Opacity="0.5" IsHitTestVisible="False" />
+        <Rectangle Fill="{StaticResource Scanlines}" IsHitTestVisible="False">
+            <Rectangle.CacheMode><BitmapCache /></Rectangle.CacheMode>
         </Rectangle>
+        <Grid x:Name="Sweep" Height="40" VerticalAlignment="Top" Opacity="0" Margin="0,-20,0,0" IsHitTestVisible="False">
+            <Grid.RenderTransform><TranslateTransform x:Name="SweepMove" /></Grid.RenderTransform>
+            <Grid.CacheMode><BitmapCache /></Grid.CacheMode>
+            <Rectangle Fill="{StaticResource SweepGlow}" />
+            <Rectangle Height="3" Fill="{StaticResource Red}" />
+        </Grid>
 
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
             <Viewbox x:Name="Logo" Width="170" Height="178" RenderTransformOrigin="0.5,0.5" Opacity="0">
+                <Viewbox.CacheMode><BitmapCache RenderAtScale="1.25" /></Viewbox.CacheMode>
                 <Viewbox.RenderTransform><ScaleTransform x:Name="LogoScale" ScaleX="0.82" ScaleY="0.82" /></Viewbox.RenderTransform>
                 <Canvas Width="170" Height="178">
                     <Canvas.RenderTransform><TranslateTransform X="10" Y="6" /></Canvas.RenderTransform>
@@ -38,7 +40,8 @@
             </Viewbox>
 
             <Border x:Name="TitleWrap" Margin="0,18,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.Effect><BlurEffect x:Name="TitleBlur" Radius="14" /></Border.Effect>
+                <!-- Cached once, so scaling and shaking it doesn't redraw the glow every frame. -->
+                <Border.CacheMode><BitmapCache /></Border.CacheMode>
                 <Border.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="TitleScale" ScaleX="1.6" ScaleY="1" />
@@ -46,7 +49,7 @@
                     </TransformGroup>
                 </Border.RenderTransform>
                 <TextBlock x:Name="Owner" Text="Iraac" FontSize="168" FontWeight="Bold" HorizontalAlignment="Center">
-                    <TextBlock.Effect><DropShadowEffect x:Name="TitleGlow" Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.55" /></TextBlock.Effect>
+                    <TextBlock.Effect><DropShadowEffect Color="#E8102A" BlurRadius="40" ShadowDepth="0" Opacity="0.6" /></TextBlock.Effect>
                 </TextBlock>
             </Border>
 
