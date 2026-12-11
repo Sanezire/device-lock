@@ -8,18 +8,9 @@
     <Grid x:Name="Root" ClipToBounds="True" Background="Black">
         <!-- The background layers are flattened into one picture before the intro starts (Bake), so each
              frame copies a single image instead of re-blending four full-screen layers. -->
+        <!-- Full-screen dark veil: black where the blurred desktop used to be, with the red glow. -->
         <Grid x:Name="Layers" Background="#060607">
             <Ellipse Width="1000" Height="560" Fill="{StaticResource Bloom}" Opacity="0.55" />
-            <!-- Frosted glass: a pale, slightly see-through pane lit by the red glow behind it. -->
-            <local:CutBorder Width="860" Height="560" Cut="28" BorderThickness="1" BorderBrush="#2EFFFFFF">
-                <local:CutBorder.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#1AFFFFFF" Offset="0" />
-                        <GradientStop Color="#08FFFFFF" Offset="0.55" />
-                        <GradientStop Color="#12FFFFFF" Offset="1" />
-                    </LinearGradientBrush>
-                </local:CutBorder.Background>
-            </local:CutBorder>
             <Rectangle Fill="{StaticResource Scanlines}" />
         </Grid>
         <Image x:Name="Baked" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" />
