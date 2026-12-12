@@ -46,6 +46,10 @@ class AlertPrefs(context: Context) {
         get() = prefs.getBoolean("background", false)
         set(v) = prefs.edit().putBoolean("background", v).apply()
     fun get(key: String) = prefs.getBoolean(key, false)
+    /** The newest activity entry alerts have looked at, so missed ones can be caught up on reconnect. */
+    var seen: Long
+        get() = prefs.getLong("seen", 0)
+        set(v) = prefs.edit().putLong("seen", v).apply()
     fun set(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
     companion object {
@@ -163,9 +167,12 @@ class AlertService : Service() {
                         offlineNotified = false
                         updateOngoing("Watching $name")
                         QuickLink.remember(this, event.status)
+                        // Ask for the recent history, to alert about anything that happened while disconnected.
+                        scope.launch(Dispatchers.IO) { connection.send("getActivity") }
                     }
                     is Event.Status -> QuickLink.remember(this, event.status)
                     is Event.ActivityAdded -> onActivity(event.entry, name)
+                    is Event.Activity -> catchUp(event.entries, name)
                     is Event.Photo -> onPhoto(event.id, event.jpeg, name)
                     is Event.Rejected -> { stopSelf(); break }
                     is Event.Closed -> break
@@ -179,8 +186,18 @@ class AlertService : Service() {
         return ready
     }
 
-    private fun onActivity(entry: ActivityEntry, name: String) {
+    /** Alerts for entries newer than the last one seen (at most a few, oldest first). */
+    private fun catchUp(entries: List<ActivityEntry>, name: String) {
         val prefs = AlertPrefs(this)
+        val newest = entries.maxOfOrNull { it.id } ?: return
+        if (prefs.seen == 0L) { prefs.seen = newest; return } // first connection: nothing to catch up on
+        entries.filter { it.id > prefs.seen }.sortedBy { it.id }.takeLast(5).forEach { onActivity(it, name, caughtUp = true) }
+        prefs.seen = maxOf(prefs.seen, newest)
+    }
+
+    private fun onActivity(entry: ActivityEntry, name: String, caughtUp: Boolean = false) {
+        val prefs = AlertPrefs(this)
+        if (entry.id > prefs.seen) prefs.seen = entry.id
         when (entry.kind) {
             "failed" -> {
                 if (!prefs.get(AlertPrefs.WRONG) || entry.count < 3) return
@@ -196,18 +213,23 @@ class AlertService : Service() {
                     scope.launch(Dispatchers.IO) { client?.send("getPhoto", photo) }
                 }
             }
-            "unlocked" -> if (prefs.get(AlertPrefs.UNLOCK) && entry.detail != myName) {
+            "unlocked" -> if (prefs.get(AlertPrefs.UNLOCK) && entry.detail != myName && !(caughtUp && stale(entry))) {
                 val lock = PendingIntent.getBroadcast(this, entry.id.toInt(),
                     Intent(this, QuickReceiver::class.java).setAction(QuickReceiver.LOCK).putExtra(QuickReceiver.NOTIFICATION, idFor(entry)),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                post(idFor(entry), CHANNEL_ALERTS, entry.text, "$name: ${entry.detail ?: "unlocked"}.") {
+                post(idFor(entry), CHANNEL_ALERTS, entry.text, "$name: ${entry.detail ?: "unlocked"}.", entry.at) {
                     it.addAction(0, "NOT ME · LOCK IT", lock)
                 }
             }
             "call", "alert" -> if (prefs.get(AlertPrefs.OTHER) && entry.detail != myName)
-                post(idFor(entry), CHANNEL_ALERTS, entry.text, listOfNotNull(name, entry.detail).joinToString(" · "))
+                post(idFor(entry), CHANNEL_ALERTS, entry.text, listOfNotNull(name, entry.detail).joinToString(" · "), entry.at)
         }
     }
+
+    /** A caught-up unlock from long ago isn't worth a "lock it" alert. */
+    private fun stale(entry: ActivityEntry) = runCatching {
+        System.currentTimeMillis() - java.time.OffsetDateTime.parse(entry.at).toInstant().toEpochMilli() > 6 * 60 * 60_000L
+    }.getOrDefault(false)
 
     private fun onPhoto(id: String, jpeg: ByteArray, name: String) {
         val entry = photoFor.remove(id) ?: return
@@ -216,7 +238,7 @@ class AlertService : Service() {
 
     private fun postWrong(entry: ActivityEntry, name: String, jpeg: ByteArray?) {
         val body = "Someone is trying to unlock $name." + if (entry.photo != null) " A photo was taken." else ""
-        post(idFor(entry), CHANNEL_ALERTS, "Wrong password, ${entry.count} tries", body) { builder ->
+        post(idFor(entry), CHANNEL_ALERTS, "Wrong password, ${entry.count} tries", body, entry.at) { builder ->
             val bitmap = jpeg?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             if (bitmap != null) builder.setLargeIcon(bitmap)
                 .setStyle(NotificationCompat.BigPictureStyle().bigPicture(bitmap).bigLargeIcon(null as android.graphics.Bitmap?))
@@ -225,7 +247,7 @@ class AlertService : Service() {
 
     private fun idFor(entry: ActivityEntry) = 1000 + (entry.id % 100_000).toInt()
 
-    private fun post(id: Int, channel: String, title: String, text: String, extra: (NotificationCompat.Builder) -> Unit = {}) {
+    private fun post(id: Int, channel: String, title: String, text: String, at: String? = null, extra: (NotificationCompat.Builder) -> Unit = {}) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
@@ -238,6 +260,11 @@ class AlertService : Service() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setShowWhen(true)
+        // Shows when it happened on the laptop, which matters for alerts caught up on later.
+        at?.let { runCatching { builder.setWhen(java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()) } }
         extra(builder)
         NotificationManagerCompat.from(this).notify(id, builder.build())
     }
