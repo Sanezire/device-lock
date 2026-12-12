@@ -77,10 +77,27 @@ jobs:
           & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 publish\RemoteLock.exe
           if ($LASTEXITCODE -ne 0) { throw "signing failed" }
           Remove-Item $pfx
-      - name: Rename
+      - name: Build installer
+        shell: pwsh
         run: |
-          mkdir -p dist
-          cp publish/RemoteLock.exe "dist/IraacsLock-${GITHUB_REF_NAME#v}.exe"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" windows\installer\IraacsLock.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+      - name: Code-sign the installer (when a certificate is configured)
+        shell: pwsh
+        env:
+          CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:CERT) { exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          Get-ChildItem dist\*.exe | ForEach-Object { & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName }
+          Remove-Item $pfx
+      - name: Add the plain exe
+        run: cp publish/RemoteLock.exe "dist/IraacsLock-${GITHUB_REF_NAME#v}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
@@ -100,4 +117,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Iraac's Lock $GITHUB_REF_NAME" \
-            --notes "Install the APK on your phone and run the exe on your laptop. Quit the old laptop app from its tray icon first."
+            --notes "Phone: install the APK. Laptop: run IraacsLock-Setup, which installs to Program Files, allows it through Windows Firewall (Wi-Fi and Tailscale) and starts it at sign-in. The plain exe is there if you'd rather not install."

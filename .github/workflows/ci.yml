@@ -64,6 +64,30 @@ jobs:
           $log = if (Test-Path smoke-data\remotelock.log) { (Get-Content smoke-data\remotelock.log) -join "%0A" } else { "" }
           Write-Output "::notice title=App launch::alive=$alive listening=$listening database=$(Test-Path smoke-data\remotelock.db) log=$log"
           if (-not ($alive -and $listening) -or $log) { Write-Output "::error::app launch failed"; exit 1 }
+      - name: Installer installs, opens the firewall and uninstalls cleanly
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q /DAppVersion=0.0.0-ci windows\installer\IraacsLock.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          $setup = Get-Item dist\IraacsLock-Setup-0.0.0-ci.exe
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RemoteLock" | Out-Null
+          Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=startup" -Wait
+          $exe = "${env:ProgramFiles}\Iraac's Lock\RemoteLock.exe"
+          $rules = Get-NetFirewallRule -DisplayName "Iraac's Lock*" -ErrorAction SilentlyContinue
+          $tail = Get-NetFirewallRule -DisplayName "Iraac's Lock (Tailscale)" -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter
+          $startup = (Get-ItemProperty $run -ErrorAction SilentlyContinue).RemoteLock
+          $installed = "exe=$(Test-Path $exe) rules=$($rules.Count) tailscale=$($tail.RemoteAddress -join ',') startup=$startup"
+          $uninstaller = "${env:ProgramFiles}\Iraac's Lock\unins000.exe"
+          Start-Process $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          Start-Sleep 2
+          $left = Get-NetFirewallRule -DisplayName "Iraac's Lock*" -ErrorAction SilentlyContinue
+          $removed = "exe=$(Test-Path $exe) rules=$($left.Count) startup=$((Get-ItemProperty $run -ErrorAction SilentlyContinue).RemoteLock) settings-kept=$(Test-Path "$env:LOCALAPPDATA\RemoteLock")"
+          Write-Output "::notice title=Installer::installed: $installed | uninstalled: $removed"
+          if ($installed -notmatch "exe=True rules=2 tailscale=100\.64\.0\.0" -or $installed -notmatch "RemoteLock\.exe.*--background") { throw "install incomplete: $installed" }
+          if ($removed -ne "exe=False rules=0 startup= settings-kept=True") { throw "uninstall incomplete: $removed" }
       - name: mDNS discovery of the Windows server
         run: |
           pip install --quiet zeroconf
@@ -88,6 +112,7 @@ jobs:
           name: windows
           path: |
             publish/RemoteLock.exe
+            dist/
             screenshots/
 
   android:
