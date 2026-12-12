@@ -10,6 +10,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Product>Iraac's Lock</Product>
     <AssemblyTitle>Iraac's Lock</AssemblyTitle>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <!-- WinForms is only used for the tray icon and screen list; keep WPF names unambiguous. -->

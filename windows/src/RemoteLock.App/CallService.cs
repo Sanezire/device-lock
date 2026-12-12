@@ -329,6 +329,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         private volatile bool _showScreen;
         private WindowsVideoEndPoint? _video;
         private WindowsAudioEndPoint? _audio;
+        private CallAudio? _voice;
         private DateTime _remoteSpeakingUntil;
         private long _phonePackets;
         private double _phoneLoudest;
@@ -343,20 +344,29 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             if (!await _video.InitialiseVideoSourceDevice())
                 throw new CallRefusedException("The laptop's camera is busy or blocked in Windows privacy settings.");
 
-            _audio = new WindowsAudioEndPoint(new AudioEncoder());
-            _audio.RestrictFormats(f => f.Codec == AudioCodecsEnum.PCMU); // simple to measure for the echo gate
+            // Windows' communications audio (echo cancelling, Opus) when available; otherwise the basic path below.
+            _voice = await CallAudio.TryCreateAsync((duration, sample) => _pc.SendAudio(duration, sample));
+            if (_voice is null)
+            {
+                _audio = new WindowsAudioEndPoint(new AudioEncoder());
+                _audio.RestrictFormats(f => f.Codec == AudioCodecsEnum.PCMU); // simple to measure for the echo gate
+                Log.Info("Call audio: basic path (PCMU with the echo gate)");
+            }
 
             _pc.addTrack(new MediaStreamTrack(_video.GetVideoSourceFormats(), MediaStreamStatusEnum.SendOnly));
-            _pc.addTrack(new MediaStreamTrack(_audio.GetAudioSourceFormats(), MediaStreamStatusEnum.SendRecv));
+            _pc.addTrack(_voice is not null
+                ? new MediaStreamTrack(_voice.Formats, MediaStreamStatusEnum.SendRecv)
+                : new MediaStreamTrack(_audio!.GetAudioSourceFormats(), MediaStreamStatusEnum.SendRecv));
 
             // One view at a time: camera frames are only sent while the phone is on the camera view.
             _video.OnVideoSourceEncodedSample += (duration, sample) => { if (!_showScreen) _pc.SendVideo(duration, sample); };
             _screenSource = new ScreenSource((duration, sample) => { if (_showScreen) _pc.SendVideo(duration, sample); });
-            _audio.OnAudioSourceEncodedSample += SendMicrophone;
+            if (_audio is not null) _audio.OnAudioSourceEncodedSample += SendMicrophone;
             _pc.OnVideoFormatsNegotiated += formats => _video.SetVideoSourceFormat(formats.First());
             _pc.OnAudioFormatsNegotiated += formats =>
             {
-                _audio.SetAudioSourceFormat(formats.First());
+                if (_voice is not null) { _voice.SetFormat(formats.First()); return; }
+                _audio!.SetAudioSourceFormat(formats.First());
                 _audio.SetAudioSinkFormat(formats.First());
             };
             _pc.OnRtpPacketReceived += OnRtp;
@@ -378,7 +388,8 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
                     {
                         // Start() runs both the microphone and the speaker. StartAudio() alone only starts
                         // the microphone, which is why the phone's voice was never played.
-                        await _audio.Start();
+                        if (_voice is not null) _voice.Start();
+                        else await _audio!.Start();
                         await _video.StartVideo();
                     }
                     else if (state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed)
@@ -433,7 +444,14 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
 
         private void OnRtp(IPEndPoint from, SDPMediaTypesEnum media, RTPPacket packet)
         {
-            if (media != SDPMediaTypesEnum.audio || _audio is null) return;
+            if (media != SDPMediaTypesEnum.audio) return;
+            if (_voice is not null)
+            {
+                _phonePackets++;
+                _voice.Receive(packet.Payload);
+                return;
+            }
+            if (_audio is null) return;
             var loudness = Loudness(packet.Payload);
             _phonePackets++;
             if (loudness > _phoneLoudest) _phoneLoudest = loudness;
@@ -474,6 +492,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             try { _video?.CloseVideo().Wait(2000); } catch (Exception e) { Log.Error("Camera close failed", e); }
             Log.Info($"Call audio: {_phonePackets} packets from the phone, loudest {_phoneLoudest:0} (of 32767)");
             try { _audio?.Close().Wait(2000); } catch (Exception e) { Log.Error("Audio close failed", e); }
+            try { _voice?.Dispose(); } catch (Exception e) { Log.Error("Call audio close failed", e); }
             try { _pc.close(); } catch (Exception e) { Log.Error("Call close failed", e); }
             ended(this);
             _ = deviceName;
