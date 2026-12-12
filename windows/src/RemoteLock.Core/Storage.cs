@@ -28,6 +28,8 @@ public static class SettingKeys
     public const string IntroSound = "intro.sound";
     public const string OutroEnabled = "outro.enabled";
     public const string CallEnabled = "call.enabled";
+    public const string AutoLockIdle = "autolock.idle";   // minutes, absent = off
+    public const string AutoLockAt = "autolock.at";       // "HH:mm" local time, absent = off
 }
 
 public static class StoreExtensions

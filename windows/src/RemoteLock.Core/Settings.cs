@@ -8,13 +8,14 @@ public static class SettingDefaults
     public const string Message = "This laptop is locked.";
     public const string Background = "#060607";
     public static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
+    public static readonly int[] IdleChoices = [0, 5, 10, 15, 30];
 }
 
 /// <summary>The settings a paired phone can see and change. Password and pairing stay laptop-only.</summary>
 public sealed record LaptopSettings(
     string OwnerName, string Message, string Background, bool HasPicture,
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
-    bool Call = true);
+    bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -30,6 +31,10 @@ public sealed record SettingsChange
     public bool? Sound { get; init; }
     public bool? StartWithWindows { get; init; }
     public bool? Call { get; init; }
+    /// <summary>0 turns idle locking off.</summary>
+    public int? AutoLockMinutes { get; init; }
+    /// <summary>"HH:mm", or "" to turn the daily lock off.</summary>
+    public string? AutoLockAt { get; init; }
 }
 
 public interface ISettingsService
@@ -61,7 +66,9 @@ public sealed partial class StoreSettingsService(
         readStartup?.Invoke(),
         network?.Invoke() ?? "",
         [],
-        store.GetSetting(SettingKeys.CallEnabled) != "off");
+        store.GetSetting(SettingKeys.CallEnabled) != "off",
+        AutoLock.IdleMinutes(store),
+        AutoLock.DailyTime(store));
 
     public string? Apply(SettingsChange change)
     {
@@ -81,6 +88,17 @@ public sealed partial class StoreSettingsService(
         {
             if (!Colour().IsMatch(background)) return "That isn't a colour like #060607.";
             store.SetSetting(SettingKeys.BackgroundColor, background.ToUpperInvariant());
+        }
+        if (change.AutoLockMinutes is { } minutes)
+        {
+            if (!SettingDefaults.IdleChoices.Contains(minutes)) return "Choose off, 5, 10, 15 or 30 minutes.";
+            store.SetSetting(SettingKeys.AutoLockIdle, minutes == 0 ? null : minutes.ToString());
+        }
+        if (change.AutoLockAt is { } at)
+        {
+            at = at.Trim();
+            if (at.Length > 0 && !AutoLock.IsTime(at)) return "Enter the time as HH:mm, for example 22:30.";
+            store.SetSetting(SettingKeys.AutoLockAt, at.Length == 0 ? null : at);
         }
         if (change.Call is { } call) store.SetSetting(SettingKeys.CallEnabled, call ? null : "off");
         if (change.ClearPicture == true) store.SetSetting(SettingKeys.BackgroundImage, null);

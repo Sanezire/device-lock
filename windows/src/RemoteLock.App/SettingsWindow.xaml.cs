@@ -32,6 +32,7 @@ public partial class SettingsWindow : Window
         Spaced.SetText(Brand, AppInfo.Name.ToUpperInvariant());
         Spaced.SetText(SecurityHeading, "■ SECURITY");
         Spaced.SetText(ScreenHeading, "■ LOCK SCREEN");
+        Spaced.SetText(AutoLockHeading, "■ AUTO-LOCK");
         Spaced.SetText(PhonesHeading, "■ LINKED PHONES");
         Spaced.SetText(SystemHeading, "■ SYSTEM");
         Version.Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version?.ToString(2)}";
@@ -60,6 +61,8 @@ public partial class SettingsWindow : Window
         SoundSwitch.IsChecked = look.Sound;
         if (_host is not null) RunAtSignIn.IsChecked = Startup.IsEnabled;
         BuildSwatches();
+        BuildIdleChoices();
+        if (!DailyText.IsKeyboardFocusWithin) DailyText.Text = AutoLock.DailyTime(_store) ?? "";
 
         var configured = _passwords.IsConfigured;
         PasswordButton.Content = configured ? "CHANGE" : "SET";
@@ -144,6 +147,39 @@ public partial class SettingsWindow : Window
         }
         var picture = _store.GetSetting(SettingKeys.BackgroundImage);
         PictureButton.Content = picture is null ? "PICTURE" : "REMOVE PICTURE";
+    }
+
+    private void BuildIdleChoices()
+    {
+        IdleChoices.Children.Clear();
+        var current = AutoLock.IdleMinutes(_store);
+        foreach (var minutes in SettingDefaults.IdleChoices)
+        {
+            var choice = new Button
+            {
+                Content = minutes == 0 ? "OFF" : $"{minutes}M", MinWidth = 48, Margin = new Thickness(4, 0, 0, 0),
+            };
+            AutomationProperties.SetName(choice, minutes == 0 ? "Idle lock off" : $"Lock after {minutes} minutes idle");
+            if (minutes == current) choice.SetResourceReference(StyleProperty, "RedButton");
+            choice.Click += (_, _) =>
+            {
+                _store.SetSetting(SettingKeys.AutoLockIdle, minutes == 0 ? null : minutes.ToString());
+                BuildIdleChoices();
+            };
+            IdleChoices.Children.Add(choice);
+        }
+    }
+
+    private void OnDailyChanged(object sender, RoutedEventArgs e)
+    {
+        var text = DailyText.Text.Trim();
+        if (text.Length > 0 && !AutoLock.IsTime(text))
+        {
+            Dialog.Show(this, "Check the time", "Enter the time as HH:mm, for example 22:30, or leave it empty.");
+            DailyText.Text = AutoLock.DailyTime(_store) ?? "";
+            return;
+        }
+        _store.SetSetting(SettingKeys.AutoLockAt, text.Length == 0 ? null : text);
     }
 
     private static ControlTemplate SwatchTemplate(bool selected)

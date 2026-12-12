@@ -111,6 +111,20 @@ private fun Settings(s: LaptopSettings, onChange: (JSONObject) -> Unit, onRemove
     SwitchSetting("Unlock animation", s.outro) { onChange(JSONObject().put("outro", it)) }
     SwitchSetting("Sounds", s.sound) { onChange(JSONObject().put("sound", it)) }
 
+    Section("AUTO-LOCK")
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text("Lock when idle", color = TextMain, fontSize = 16.sp)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(0, 5, 10, 15, 30).forEach { minutes ->
+                Segment(if (minutes == 0) "OFF" else "${minutes}M", s.autoLockMinutes == minutes) {
+                    onChange(JSONObject().put("autoLockMinutes", minutes))
+                }
+            }
+        }
+    }
+    Divider()
+    TextSetting("Lock every day at (HH:mm, empty for never)", s.autoLockAt ?: "", 5) { onChange(JSONObject().put("autoLockAt", it)) }
+
     Section("LINKED PHONES")
     s.phones.forEach { PhoneRow(it, onRemovePhone) }
 

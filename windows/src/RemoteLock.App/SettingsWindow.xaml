@@ -101,6 +101,21 @@
                     </DockPanel>
                 </Border>
 
+                <TextBlock x:Name="AutoLockHeading" Style="{StaticResource Section}" />
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <StackPanel x:Name="IdleChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                        <TextBlock Text="Lock when idle" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <TextBox x:Name="DailyText" DockPanel.Dock="Right" Width="90" MaxLength="5" VerticalAlignment="Center" LostFocus="OnDailyChanged" AutomationProperties.Name="Lock every day at, HH:mm" />
+                        <TextBlock DockPanel.Dock="Right" Text="HH:mm, empty for never" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <TextBlock Text="Lock every day at" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
                 <TextBlock x:Name="PhonesHeading" Style="{StaticResource Section}" />
                 <StackPanel x:Name="Devices" />
                 <Border Style="{StaticResource RowLine}">

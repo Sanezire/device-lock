@@ -68,6 +68,28 @@ await Test("pairing token is single use, expires, and dies after bad guesses", (
     Check(!pairing.TryConsume(token), "bad guesses");
 }));
 
+await Test("auto-lock: idle threshold and once-a-day time", () => Sync(() =>
+{
+    var s = new MemoryStore();
+    var last = default(DateOnly);
+    var day = new DateTime(2026, 12, 12, 22, 29, 0);
+    Check(!AutoLock.ShouldLock(s, TimeSpan.FromHours(5), day, ref last), "off by default");
+    s.SetSetting(SettingKeys.AutoLockIdle, "10");
+    Check(!AutoLock.ShouldLock(s, TimeSpan.FromMinutes(9), day, ref last), "too early");
+    Check(AutoLock.ShouldLock(s, TimeSpan.FromMinutes(10), day, ref last), "idle");
+    s.SetSetting(SettingKeys.AutoLockIdle, null);
+    s.SetSetting(SettingKeys.AutoLockAt, "22:30");
+    Check(!AutoLock.ShouldLock(s, TimeSpan.Zero, day, ref last), "before time");
+    Check(AutoLock.ShouldLock(s, TimeSpan.Zero, day.AddMinutes(1), ref last), "at time");
+    Check(!AutoLock.ShouldLock(s, TimeSpan.Zero, day.AddMinutes(1.5), ref last), "only once");
+    Check(!AutoLock.ShouldLock(s, TimeSpan.Zero, day.AddDays(1).AddMinutes(5), ref last), "late wake-up");
+    Check(AutoLock.ShouldLock(s, TimeSpan.Zero, day.AddDays(1).AddMinutes(1), ref last), "next day");
+    var settings = new StoreSettingsService(s);
+    Check(settings.Apply(new SettingsChange { AutoLockMinutes = 7 }) is not null, "bad minutes accepted");
+    Check(settings.Apply(new SettingsChange { AutoLockAt = "25:00" }) is not null, "bad time accepted");
+    Check(settings.Apply(new SettingsChange { AutoLockMinutes = 15, AutoLockAt = "" }) is null && settings.Read() is { AutoLockMinutes: 15, AutoLockAt: null }, "apply");
+}));
+
 await Test("only local network addresses are accepted", () => Sync(() =>
 {
     foreach (var ok in new[] { "127.0.0.1", "192.168.1.9", "10.1.2.3", "172.31.0.1", "::ffff:192.168.0.2", "fe80::1", "100.101.102.103", "fd7a:115c:a1e0::1" })

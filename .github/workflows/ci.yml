@@ -105,7 +105,7 @@ jobs:
           java-version: 17
       - name: Build APKs and run unit tests
         working-directory: android
-        run: bash ../.github/scripts/run.sh ./gradlew :protocol:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
+        run: bash ../.github/scripts/run.sh ./gradlew :protocol:test :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
       - name: Build test server
         run: bash .github/scripts/run.sh dotnet build windows/tools/RemoteLock.DevHost -c Release
       - name: Enable KVM

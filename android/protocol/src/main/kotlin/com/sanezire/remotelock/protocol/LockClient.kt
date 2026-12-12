@@ -49,6 +49,10 @@ data class LaptopSettings(
     val phones: List<PhoneEntry>,
     /** Live view and talk is allowed. */
     val call: Boolean = true,
+    /** Lock after this many idle minutes; 0 is off. */
+    val autoLockMinutes: Int = 0,
+    /** "HH:mm" daily lock time, or null. */
+    val autoLockAt: String? = null,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -64,6 +68,8 @@ data class LaptopSettings(
                         if (p.has("lastSeen") && !p.isNull("lastSeen")) p.getString("lastSeen") else null, p.optBoolean("you"))
                 },
                 o.optBoolean("call", true),
+                o.optInt("autoLockMinutes", 0),
+                if (o.has("autoLockAt") && !o.isNull("autoLockAt")) o.getString("autoLockAt") else null,
             )
         }
     }

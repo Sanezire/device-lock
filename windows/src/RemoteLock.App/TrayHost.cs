@@ -28,6 +28,20 @@ public sealed class TrayHost : IDisposable
     }
 
     public CallService Calls { get; }
+    private readonly System.Windows.Threading.DispatcherTimer _autoLock = new() { Interval = TimeSpan.FromSeconds(15) };
+    private DateOnly _lastDailyLock;
+
+    private async void CheckAutoLock()
+    {
+        try
+        {
+            if (!Passwords.IsConfigured || Locks.Status.Locked || Locks.Status.WindowsLocked) return;
+            if (!AutoLock.ShouldLock(Store, Native.IdleTime(), DateTime.Now, ref _lastDailyLock)) return;
+            Log.Info("Auto-lock");
+            await Locks.LockAsync();
+        }
+        catch (Exception e) { Log.Error("Auto-lock failed", e); }
+    }
     private CallBannerWindow? _banner;
 
     private void ShowCallBanner(bool active, bool screen)
@@ -76,6 +90,8 @@ public sealed class TrayHost : IDisposable
         _icon.Icon = LoadIcon();
         _icon.Visible = true;
 
+        _autoLock.Tick += (_, _) => CheckAutoLock();
+        _autoLock.Start();
         Locks.StatusChanged += status =>
         {
             RaiseChanged();
