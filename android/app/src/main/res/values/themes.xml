@@ -3,4 +3,12 @@
     <style name="Theme.RemoteLock" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/void_black</item>
     </style>
+    <!-- Invisible screen that only shows the fingerprint prompt. -->
+    <style name="Theme.RemoteLock.Confirm" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

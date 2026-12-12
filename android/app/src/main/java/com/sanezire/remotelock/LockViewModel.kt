@@ -127,6 +127,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     fun forget() {
         connectionJob?.cancel()
         repository.clear()
+        QuickLink.clear(getApplication())
         mutable.update {
             it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null,
                 showSettings = false, settings = null, showActivity = false, activity = null, showNote = false)
@@ -283,6 +284,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             mutable.update {
                                 it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
                             }
+                            QuickLink.remember(getApplication(), event.status)
                         }
                         is Event.Status -> {
                             // Unlocking clears the lock screen message on the laptop.
@@ -291,6 +293,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                                     else it.settings?.copy(phoneMessage = null, phoneMessageAt = null))
                             }
                             if (mutable.value.showActivity) refreshActivity()
+                            QuickLink.remember(getApplication(), event.status)
                         }
                         is Event.Activity -> mutable.update { it.copy(activity = event.entries) }
                         is Event.Result -> {
