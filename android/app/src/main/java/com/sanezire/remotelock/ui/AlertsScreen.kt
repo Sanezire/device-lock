@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sanezire.remotelock.AlertPrefs
 import com.sanezire.remotelock.AlertService
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
 import androidx.core.app.NotificationManagerCompat
 import com.sanezire.remotelock.UiState
 
@@ -75,7 +77,8 @@ fun AlertsScreen(state: UiState, onBack: () -> Unit, onChange: (key: String, on:
 
             Heading("BACKGROUND")
             Toggle("Stay connected in the background", null, current.getValue("background")) { change("background", it) }
-            val status by AlertService.state.collectAsState()
+            var status by remember { mutableStateOf(AlertService.readStatus(context)) }
+            LaunchedEffect(Unit) { while (true) { status = AlertService.readStatus(context); delay(1000) } }
             Text("Status: $status", Modifier.padding(top = 8.dp), color = if (status.startsWith("Watching")) Soft else RedText, fontSize = 13.sp)
             val notificationsOn = remember(version) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
             if (!notificationsOn) {

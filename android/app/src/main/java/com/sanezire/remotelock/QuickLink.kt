@@ -34,7 +34,7 @@ object QuickLink {
 
     fun load(context: Context): QuickState {
         val laptop = LaptopRepository(context).load()
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sharedPrefs(PREFS)
         val known = p.getBoolean("known", false)
         return QuickState(
             linked = laptop != null,
@@ -54,18 +54,18 @@ object QuickLink {
     }
 
     fun setBusy(context: Context, busy: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("busy", busy).remove("error").apply()
+        context.sharedPrefs(PREFS).edit().putString("busy", busy).remove("error").apply()
         QuickWidgets.updateAll(context)
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        context.sharedPrefs(PREFS).edit().clear().apply()
         QuickWidgets.updateAll(context)
         LaptopTileService.refresh(context)
     }
 
     private fun save(context: Context, status: LockStatus?, busy: String?, error: String?) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sharedPrefs(PREFS).edit()
             .putBoolean("known", status != null)
             .putBoolean("locked", status?.locked ?: false)
             .putBoolean("windowsLocked", status?.windowsLocked ?: false)

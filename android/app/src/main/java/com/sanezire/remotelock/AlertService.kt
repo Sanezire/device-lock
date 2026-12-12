@@ -33,15 +33,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Which alerts the person wants. All off until they turn them on. */
 class AlertPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+    private val prefs = context.sharedPrefs("alerts")
     var background: Boolean
         get() = prefs.getBoolean("background", false)
         set(v) = prefs.edit().putBoolean("background", v).apply()
@@ -89,13 +87,13 @@ class AlertService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels(this)
-        status.value = "Starting…"
+        setStatus("Starting…")
         try {
             ServiceCompat.startForeground(this, ONGOING_ID, ongoing("Connecting to your laptop…"),
                 if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         } catch (e: Exception) {
             // Shown on the Alerts screen, so the reason isn't lost.
-            status.value = "Android refused to start it: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+            setStatus("Android refused to start it: ${e.javaClass.simpleName} ${e.message ?: ""}".trim())
             stopSelf()
             return
         }
@@ -106,7 +104,7 @@ class AlertService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
-        if (!status.value.startsWith("Android refused")) status.value = "Not running"
+        if (!readStatus(this).startsWith("Android refused")) setStatus("Not running")
         runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkWatch) }
         scope.cancel()
         client?.close()
@@ -257,7 +255,7 @@ class AlertService : Service() {
     }
 
     private fun updateOngoing(text: String) {
-        status.value = text
+        setStatus(text)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         NotificationManagerCompat.from(this).notify(ONGOING_ID, ongoing(text))
@@ -278,10 +276,11 @@ class AlertService : Service() {
         private const val CHANNEL_STATUS = "status"
         private const val OFFLINE_AFTER_MS = 5 * 60_000L
 
-        private val status = MutableStateFlow("Not running")
+        /** What the background connection is doing, for the Alerts screen (kept on disk: it's another process). */
+        fun readStatus(context: Context): String =
+            context.sharedPrefs("alerts_status").getString("status", null) ?: "Not running"
 
-        /** What the background connection is doing, for the Alerts screen. */
-        val state: StateFlow<String> = status
+        private fun Context.setStatus(text: String) = sharedPrefs("alerts_status").edit().putString("status", text).commit()
 
         fun createChannels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -305,7 +304,7 @@ class AlertService : Service() {
             val intent = Intent(app, AlertService::class.java)
             if (wanted) {
                 runCatching { ContextCompat.startForegroundService(app, intent) }
-                    .onFailure { status.value = "Couldn't start: ${it.javaClass.simpleName} ${it.message ?: ""}".trim() }
+                    .onFailure { app.setStatus("Couldn't start: ${it.javaClass.simpleName} ${it.message ?: ""}".trim()) }
             } else app.stopService(intent)
         }
     }

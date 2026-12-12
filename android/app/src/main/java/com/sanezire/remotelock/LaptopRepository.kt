@@ -15,7 +15,7 @@ data class SavedLaptop(
 
 /** The one paired laptop. Nothing here is secret: the private key stays in the Keystore. */
 class LaptopRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("laptop", Context.MODE_PRIVATE)
+    private val prefs = context.sharedPrefs("laptop")
 
     fun load(): SavedLaptop? {
         val id = prefs.getString("id", null) ?: return null
