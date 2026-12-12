@@ -1,5 +1,6 @@
 package com.sanezire.remotelock
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -45,6 +46,8 @@ class LaptopTileService : TileService() {
         }
     }
 
+    // The Intent form is only used below Android 14, where it is the only one available.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun open(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
