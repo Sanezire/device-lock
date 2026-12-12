@@ -2,7 +2,7 @@
 using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 
-var encoder = new AudioEncoder();
+var encoder = new AudioEncoder(includeLinearFormats: false, includeOpus: true);
 Console.WriteLine("Version: " + typeof(AudioEncoder).Assembly.GetName().Version);
 Console.WriteLine("Constructors: " + string.Join(" | ", typeof(AudioEncoder).GetConstructors().Select(c => "(" + string.Join(", ", c.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name)) + ")")));
 Console.WriteLine("Formats: " + string.Join("; ", encoder.SupportedFormats.Select(f => $"{f.Codec}/{f.FormatID}/{f.FormatName}/{f.ClockRate}/{f.RtpClockRate}/ch{f.ChannelCount} '{f.Parameters}'")));
