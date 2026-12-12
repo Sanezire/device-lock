@@ -57,6 +57,9 @@ public sealed class RemoteInput
         return false;
     }
 
+    /// <summary>Ctrl+V into whatever has focus.</summary>
+    public void Paste() => PressKey("v", ["ctrl"]);
+
     /// <summary>Lets go of any button still held, so control never ends mid-drag.</summary>
     public void ReleaseAll()
     {

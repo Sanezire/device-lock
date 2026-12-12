@@ -419,6 +419,17 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(call = it.call?.copy(controlling = false, controlStarting = false, editing = false, typingInto = null),
                     message = reason ?: it.message)
             }
+            // Copied text from the laptop (GET COPIED).
+            "clip" -> {
+                val text = message.optString("s")
+                if (text.isNotEmpty()) {
+                    val clipboard = getApplication<Application>().getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("From the laptop", text))
+                    showMessage("Copied from the laptop (${text.length} characters).")
+                }
+            }
+            "clipSent" -> showMessage("Pasted on the laptop.")
+            "clipError" -> showMessage(message.optString("reason", "Copying didn't work."))
             "focus" -> mutable.update {
                 val editing = message.optBoolean("edit")
                 val field = message.optString("field").ifBlank { null }

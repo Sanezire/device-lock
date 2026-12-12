@@ -95,7 +95,7 @@ fun CallScreen(
     FullscreenEffect(fullscreen && controlling)
     if (fullscreen && controlling) {
         BackHandler { fullscreen = false }
-        FullscreenControl(call, controller, zoom, seconds, onExit = { fullscreen = false }, onEnd = onEnd, onInput = onInput)
+        FullscreenControl(call, controller, zoom, seconds, state.message, onExit = { fullscreen = false }, onEnd = onEnd, onInput = onInput)
         return
     }
 
@@ -332,7 +332,7 @@ private fun Video(
 /** Landscape, edge to edge: the laptop's screen fills the phone and the controls float over it. */
 @Composable
 private fun FullscreenControl(
-    call: com.sanezire.remotelock.CallState, controller: CallController?, zoom: ZoomState, seconds: Long,
+    call: com.sanezire.remotelock.CallState, controller: CallController?, zoom: ZoomState, seconds: Long, message: String?,
     onExit: () -> Unit, onEnd: () -> Unit, onInput: (JSONObject) -> Unit,
 ) {
     var shown by remember { mutableStateOf(true) }
@@ -360,6 +360,10 @@ private fun FullscreenControl(
         }
         Column(Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 16.dp).fillMaxWidth(0.55f),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            message?.let {
+                Text(it, Modifier.clip(Cut).background(Color(0xCC08080A)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = Soft, fontSize = 13.sp)
+            }
             ControlKeys(call.editing, call.typingInto, onInput, compact = true)
         }
     }
@@ -383,6 +387,14 @@ private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObj
         mods = emptySet()
     }
 
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    fun sendCopied() {
+        val text = clipboard.getText()?.text.orEmpty()
+        if (text.isEmpty()) return
+        onInput(JSONObject().put("t", "clip").put("s", text.take(10_000)).put("paste", true))
+    }
+    fun getCopied() = onInput(JSONObject().put("t", "getclip"))
+
     fun openKeyboard(open: Boolean) {
         keyboardOpen = open
         if (open) { runCatching { focus.requestFocus() }; keyboard?.show() }
@@ -403,13 +415,15 @@ private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObj
 
     if (compact) {
         // Landscape: the main keys, and ⋯ for the rest.
-        if (more) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (more) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             KeyButton("TAB", dark = true) { key("tab") }
             KeyButton("←", label = "Left", dark = true) { key("left") }
             KeyButton("↑", label = "Up", dark = true) { key("up") }
             KeyButton("↓", label = "Down", dark = true) { key("down") }
             KeyButton("→", label = "Right", dark = true) { key("right") }
             KeyButton("DEL", dark = true) { key("delete") }
+            KeyButton("SEND COPIED", label = "Paste this phone's copied text on the laptop", dark = true) { sendCopied() }
+            KeyButton("GET COPIED", label = "Copy the laptop's copied text to this phone", dark = true) { getCopied() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             KeyButton("⌨", active = keyboardOpen, label = "Keyboard", dark = true) { openKeyboard(!keyboardOpen) }
@@ -435,6 +449,8 @@ private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObj
         KeyButton("↓", label = "Down") { key("down") }
         KeyButton("→", label = "Right") { key("right") }
         KeyButton("DEL") { key("delete") }
+        KeyButton("SEND COPIED", label = "Paste this phone's copied text on the laptop") { sendCopied() }
+        KeyButton("GET COPIED", label = "Copy the laptop's copied text to this phone") { getCopied() }
     }
 
     // Invisible field: what the keyboard types into it is sent to the laptop as it changes.

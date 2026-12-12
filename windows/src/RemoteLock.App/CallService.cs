@@ -294,9 +294,11 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
                 StopControl("The laptop locked, so control stopped.");
                 return;
             }
+            var json = Encoding.UTF8.GetString(data);
             lock (_controlGate)
             {
-                if (_controlling) _input.Apply(Encoding.UTF8.GetString(data));
+                if (!_controlling) return;
+                if (!ClipboardBridge.TryHandle(json, _input, SendControl)) _input.Apply(json);
             }
         }
 
