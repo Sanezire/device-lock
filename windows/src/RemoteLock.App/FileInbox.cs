@@ -55,7 +55,7 @@ public sealed class FileInbox(Dispatcher ui, IStore store, Func<bool> locked, Fu
         catch (Exception e) { Log.Error("File chime failed", e); }
     }
 
-    private static string DownloadsFolder()
+    internal static string DownloadsFolder()
     {
         try
         {

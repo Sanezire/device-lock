@@ -22,7 +22,7 @@ internal static class Diagnostics
         var intro = new LockWindow(appearance, passwords);
         intro.ShowIntro(appearance.Owner, sound: null, animate: false);
         Capture(intro, Path.Combine(folder, "intro.png"), 1280, 720);
-        Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 640, 780);
+        Capture(new SettingsWindow(store, passwords), Path.Combine(folder, "settings.png"), 1000, 680);
         var outro = new OutroWindow(appearance, "UNLOCKED FROM INFINIX X6873");
         outro.ShowStill();
         Capture(outro, Path.Combine(folder, "unlock.png"), 1280, 720);

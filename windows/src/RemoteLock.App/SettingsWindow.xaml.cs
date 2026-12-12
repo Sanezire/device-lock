@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
     private readonly TrayHost? _host;
     private readonly IStore _store;
     private readonly PasswordService _passwords;
+    private string? _downloads;
 
     public SettingsWindow(TrayHost host) : this(host.Store, host.Passwords, host)
     {
@@ -30,12 +31,17 @@ public partial class SettingsWindow : Window
         SetResourceReference(StyleProperty, "PageWindow");
         (_store, _passwords, _host) = (store, passwords, host);
         Spaced.SetText(Brand, AppInfo.Name.ToUpperInvariant());
-        Spaced.SetText(SecurityHeading, "■ SECURITY");
-        Spaced.SetText(ScreenHeading, "■ LOCK SCREEN");
-        Spaced.SetText(AutoLockHeading, "■ AUTO-LOCK");
-        Spaced.SetText(PhonesHeading, "■ LINKED PHONES");
-        Spaced.SetText(SystemHeading, "■ SYSTEM");
-        Version.Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version?.ToString(2)}";
+        MachineName.Text = Environment.MachineName;
+        foreach (var (label, text) in new[]
+                 {
+                     (HeroEyebrow, "RIGHT NOW"), (PhonesEyebrow, "PHONES"), (ActivityEyebrow, "ACTIVITY"), (LockEyebrow, "LOCK SCREEN"),
+                     (AutoEyebrow, "AUTO-LOCK"), (PhonesPageEyebrow, "PHONES"), (PrivacyEyebrow, "PRIVACY AND REMOTE"), (SystemEyebrow, "SYSTEM"),
+                 })
+            Spaced.SetText(label, text);
+        Spaced.SetText(PreviewBrand, AppInfo.Name.ToUpperInvariant());
+        Spaced.SetText(PreviewRestricted, "ACCESS RESTRICTED");
+        Spaced.SetText(PreviewTag, "PREVIEW");
+        Version.Text = $"Version {typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3)} · Ctrl+L locks · Esc closes";
         var appearance = LockAppearance.Load(store);
         OwnerText.Text = appearance.Owner;
         MessageText.Text = appearance.Message;
@@ -75,10 +81,15 @@ public partial class SettingsWindow : Window
 
         var connected = _host?.Server?.Sessions.ConnectedDeviceIds ?? [];
         var locked = _host?.Locks.Status.Locked == true;
-        var state = !configured ? "SET A PASSWORD TO START"
-            : _host?.ServerError is not null ? "PHONES CAN'T CONNECT"
-            : $"{(locked ? "LOCKED" : "UNLOCKED")}, {(connected.Count == 1 ? "1 PHONE" : $"{connected.Count} PHONES")} ONLINE";
-        Spaced.SetText(StateLine, state);
+        HeroState.Text = !configured ? "Not set up" : locked ? "Locked" : "Unlocked";
+        var online = connected.Count == 1 ? "1 phone connected" : $"{connected.Count} phones connected";
+        var idle = AutoLock.IdleMinutes(_store);
+        StateLine.Text = !configured ? "Set a lock password on the Lock screen page to start."
+            : _host?.ServerError is not null ? $"Phones can't connect: {_host.ServerError}"
+            : $"{online}. {(idle > 0 ? $"Locks by itself after {idle} minutes idle." : "Locks only when you or your phone say so.")}";
+        BuildOverview(connected);
+        UpdatePreview();
+        FilesText.Text = $"Saved in {_downloads ??= FileInbox.DownloadsFolder()}. Never opened automatically; Windows still warns before running a program from them.";
 
         Devices.Children.Clear();
         foreach (var device in _store.ListDevices())
@@ -125,6 +136,124 @@ public partial class SettingsWindow : Window
             + "\nIf your phone can't connect, allow RemoteLock.exe through Windows Firewall on private networks.";
     }
 
+    private void BuildOverview(IReadOnlyCollection<string> connected)
+    {
+        var phones = _store.ListDevices();
+        OverviewPhones.Children.Clear();
+        if (phones.Count == 0)
+            OverviewPhones.Children.Add(new TextBlock { Text = "No phone yet. Pair one to lock and unlock from it.", Style = (Style)FindResource("Note"), Margin = new Thickness(0, 6, 0, 6) });
+        foreach (var device in phones)
+        {
+            var on = connected.Contains(device.Id);
+            var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.Fill = on ? new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84)) : (Brush)FindResource("Muted");
+            var state = new TextBlock { Text = on ? "ONLINE" : "OFFLINE", FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            state.SetResourceReference(TextBlock.ForegroundProperty, on ? "Soft" : "Muted");
+            DockPanel.SetDock(state, Dock.Right);
+            var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            name.Children.Add(new TextBlock { Text = device.Name, FontFamily = (FontFamily)FindResource("Body"), FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            name.Children.Add(new TextBlock
+            {
+                Text = on ? "Connected now" : device.LastSeen is { } seen ? $"Last seen {seen.LocalDateTime:g}" : "Never connected",
+                Style = (Style)FindResource("Note"), FontSize = 12,
+            });
+            var row = new DockPanel { MinHeight = 46 };
+            row.Children.Add(state);
+            row.Children.Add(dot);
+            row.Children.Add(name);
+            OverviewPhones.Children.Add(new Border { Child = row, BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 4, 0, 4) });
+        }
+
+        FeatureChips.Children.Clear();
+        void Chip(string text, bool on)
+        {
+            var label = new TextBlock { Text = text, FontFamily = (FontFamily)FindResource("Body"), FontSize = 12 };
+            label.SetResourceReference(TextBlock.ForegroundProperty, on ? "Soft" : "Muted");
+            FeatureChips.Children.Add(new CutBorder { Cut = 6, Background = new SolidColorBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF)), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8), Child = label });
+        }
+        Chip($"Live view {(_store.GetSetting(SettingKeys.CallEnabled) != "off" ? "on" : "off")}", _store.GetSetting(SettingKeys.CallEnabled) != "off");
+        Chip($"Remote control {(_store.GetSetting(SettingKeys.ControlEnabled) != "off" ? "on" : "off")}", _store.GetSetting(SettingKeys.ControlEnabled) != "off");
+        Chip($"Photo after 3 wrong {(Photos.Enabled(_store) ? "on" : "off")}", Photos.Enabled(_store));
+
+        ActivityList.Children.Clear();
+        var entries = _store.ListActivity(6);
+        if (entries.Count == 0)
+            ActivityList.Children.Add(new TextBlock { Text = "Nothing yet. Locks, unlocks, calls and messages show up here and on your phone.", Style = (Style)FindResource("Note"), Margin = new Thickness(0, 6, 0, 0) });
+        foreach (var entry in entries)
+        {
+            FrameworkElement marker = entry.Kind switch
+            {
+                ActivityKinds.Unlocked => new Rectangle { Fill = (Brush)FindResource("Text") },
+                ActivityKinds.Locked => new Rectangle { Fill = new SolidColorBrush(Color.FromRgb(0x5B, 0x5B, 0x63)) },
+                ActivityKinds.Message or ActivityKinds.File or ActivityKinds.Call => new Rectangle { Stroke = (Brush)FindResource(entry.Kind == ActivityKinds.Call ? "Red" : "Soft"), StrokeThickness = 1.5 },
+                _ => new Rectangle { Fill = (Brush)FindResource("Red") },
+            };
+            marker.Width = 8;
+            marker.Height = 8;
+            marker.Margin = new Thickness(0, 0, 12, 0);
+            marker.VerticalAlignment = VerticalAlignment.Center;
+            marker.RenderTransformOrigin = new Point(0.5, 0.5);
+            marker.RenderTransform = new RotateTransform(45);
+            var when = new TextBlock { Text = entry.At.LocalDateTime.Date == DateTime.Today ? $"{entry.At.LocalDateTime:HH:mm}" : $"{entry.At.LocalDateTime:d MMM}", Style = (Style)FindResource("Note"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(when, Dock.Right);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = entry.Count > 1 ? $"{entry.Text}, {entry.Count} tries" : entry.Text, FontFamily = (FontFamily)FindResource("Body"), FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (!string.IsNullOrEmpty(entry.Detail))
+                text.Children.Add(new TextBlock { Text = entry.Detail, Style = (Style)FindResource("Note"), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap });
+            var row = new DockPanel { MinHeight = 40 };
+            row.Children.Add(when);
+            row.Children.Add(marker);
+            row.Children.Add(text);
+            ActivityList.Children.Add(new Border { Child = row, BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 5, 0, 5) });
+        }
+    }
+
+    /// <summary>The preview follows what's typed, before it's saved.</summary>
+    private void UpdatePreview()
+    {
+        if (PreviewMessage is null) return;
+        var look = LockAppearance.Load(_store);
+        var message = MessageText.Text.Trim();
+        var owner = OwnerText.Text.Trim();
+        PreviewMessage.Text = message.Length > 0 ? message : LockAppearance.DefaultMessage;
+        IntroLine.Text = $"The intro says \"{(owner.Length > 0 ? owner : LockAppearance.DefaultOwner)} has locked this device\"";
+        PreviewClock.Text = DateTime.Now.ToString("HH:mm");
+        PreviewDate.Text = DateTime.Now.ToString("dddd, d MMMM");
+        try { PreviewColor.Fill = (Brush)new BrushConverter().ConvertFromString(look.Color)!; }
+        catch (FormatException) { PreviewColor.Fill = Brushes.Black; }
+        PreviewImage.Source = null;
+        PreviewScrim.Visibility = Visibility.Collapsed;
+        if (look.Image is { } path && System.IO.File.Exists(path))
+        {
+            try
+            {
+                var image = new System.Windows.Media.Imaging.BitmapImage();
+                image.BeginInit();
+                image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                image.DecodePixelWidth = 960;
+                image.UriSource = new Uri(path);
+                image.EndInit();
+                image.Freeze();
+                PreviewImage.Source = image;
+                PreviewScrim.Visibility = Visibility.Visible;
+            }
+            catch (Exception e) when (e is IOException or NotSupportedException or UriFormatException) { }
+        }
+    }
+
+    private void OnPreviewText(object sender, TextChangedEventArgs e) => UpdatePreview();
+
+    private void OnNav(object sender, RoutedEventArgs e)
+    {
+        if (SystemPage is null) return; // still loading
+        var pages = new (RadioButton Nav, FrameworkElement Page)[]
+        {
+            (NavOverview, OverviewPage), (NavLock, LockPage), (NavAuto, AutoPage), (NavPhones, PhonesPage), (NavPrivacy, PrivacyPage), (NavSystem, SystemPage),
+        };
+        foreach (var (nav, page) in pages) page.Visibility = nav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (NavLock.IsChecked == true) UpdatePreview();
+    }
+
     private void BuildSwatches()
     {
         Swatches.Children.Clear();
@@ -145,6 +274,7 @@ public partial class SettingsWindow : Window
             {
                 _store.SetSetting(SettingKeys.BackgroundColor, color);
                 BuildSwatches();
+                UpdatePreview();
             };
             Swatches.Children.Add(swatch);
         }
@@ -262,6 +392,7 @@ public partial class SettingsWindow : Window
             _store.SetSetting(SettingKeys.BackgroundImage, dialog.FileName);
         }
         BuildSwatches();
+        UpdatePreview();
     }
 
     private void OnStartupChanged(object sender, RoutedEventArgs e) => Startup.Set(RunAtSignIn.IsChecked == true);

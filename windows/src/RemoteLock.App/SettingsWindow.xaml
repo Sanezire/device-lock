@@ -2,179 +2,399 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RemoteLock.App"
-        Title="Iraac's Lock" Width="640" Height="780" MinWidth="520" MinHeight="460"
+        Title="Iraac's Lock" Width="1000" Height="680" MinWidth="820" MinHeight="540"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Key="Row" TargetType="DockPanel">
-            <Setter Property="MinHeight" Value="46" />
-            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="50" />
         </Style>
         <Style x:Key="RowLine" TargetType="Border">
             <Setter Property="BorderBrush" Value="{StaticResource Line}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
-            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Padding" Value="2,4" />
+        </Style>
+        <Style x:Key="Card" TargetType="local:CutBorder">
+            <Setter Property="Cut" Value="10" />
+            <Setter Property="Background" Value="#0F0F12" />
+            <Setter Property="BorderBrush" Value="#14FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="18,14" />
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Margin" Value="0,2,0,4" />
+        </Style>
+        <Style x:Key="Eyebrow" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+        <!-- Sidebar section: a radio button drawn as a row, with a red bar when selected. -->
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="Nav" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Face" Height="42" Background="Transparent" BorderThickness="2,0,0,0" BorderBrush="Transparent" Padding="14,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="Glyph" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6"
+                                      Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                                <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Soft}" /></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                                <Setter TargetName="Face" Property="Background" Value="#0FFFFFFF" />
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Red}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#1AFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
-    <DockPanel>
-        <!-- Header -->
-        <StackPanel DockPanel.Dock="Top">
-            <DockPanel Margin="24,18">
-                <Grid Width="38" Height="38" VerticalAlignment="Center">
-                    <Rectangle Fill="{StaticResource Red}" RenderTransformOrigin="0.5,0.5">
-                        <Rectangle.RenderTransform><RotateTransform Angle="45" /></Rectangle.RenderTransform>
-                    </Rectangle>
-                    <Path Data="M4,11 H20 V21 H4 Z M8,11 V7 A4,4 0 0 1 16,7 V11" Stroke="White" StrokeThickness="2.2" Width="16" Height="16" Stretch="Uniform" />
-                </Grid>
-                <Button x:Name="LockNow" DockPanel.Dock="Right" Content="LOCK NOW" Style="{StaticResource BigButton}" Click="OnLockNow" Margin="10,0,0,0" />
-                <Button DockPanel.Dock="Right" Content="TEST 30 S" Click="OnTestLock" MinHeight="42" FontSize="14" />
-                <StackPanel Margin="18,0,12,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="Brand" FontSize="20" FontWeight="Bold" />
-                    <TextBlock x:Name="StateLine" FontSize="13" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </DockPanel>
-            <Rectangle Height="6" Fill="{StaticResource Hazard}" Opacity="0.7" />
-        </StackPanel>
 
-        <!-- Footer: keyboard prompts -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,10">
-            <DockPanel TextElement.FontSize="12" TextElement.Foreground="{StaticResource Muted}">
-                <StackPanel Orientation="Horizontal">
-                    <Border Style="{StaticResource Key}"><TextBlock Text="CTRL" Foreground="{StaticResource Text}" /></Border>
-                    <Border Style="{StaticResource Key}" Margin="4,0,6,0"><TextBlock Text="L" Foreground="{StaticResource Text}" /></Border>
-                    <TextBlock Text="LOCK" VerticalAlignment="Center" Margin="0,0,18,0" />
-                    <Border Style="{StaticResource Key}" Margin="0,0,6,0"><TextBlock Text="ESC" Foreground="{StaticResource Text}" /></Border>
-                    <TextBlock Text="CLOSE" VerticalAlignment="Center" />
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar -->
+        <Border Background="#060607" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="10,18,10,14">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,20">
+                    <Viewbox Width="28" Height="30" VerticalAlignment="Center">
+                        <Canvas Width="170" Height="178">
+                            <Canvas.RenderTransform><TranslateTransform X="10" Y="6" /></Canvas.RenderTransform>
+                            <Path Data="M75,4 L144,44 L144,122 L75,162 L6,122 L6,44 Z" Stroke="{StaticResource Red}" StrokeThickness="14" />
+                            <Path Data="M48,42 H102 L96,54 H82 V112 H96 L102,124 H48 L54,112 H68 V54 H54 Z" Fill="#F5F5F7" />
+                        </Canvas>
+                    </Viewbox>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="Brand" FontSize="15" FontWeight="Bold" />
+                        <TextBlock x:Name="MachineName" FontFamily="{StaticResource Body}" FontSize="11" Foreground="{StaticResource Muted}" />
+                    </StackPanel>
                 </StackPanel>
-                <TextBlock x:Name="Version" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock x:Name="Version" DockPanel.Dock="Bottom" FontFamily="{StaticResource Body}" FontSize="11" Foreground="#6B6B74" Margin="8,0" TextWrapping="Wrap" />
+                <StackPanel x:Name="Nav">
+                    <RadioButton x:Name="NavOverview" Content="Overview" Style="{StaticResource NavItem}" IsChecked="True" Checked="OnNav"
+                                 Tag="M4,11 L12,4 L20,11 L20,20 L4,20 Z" />
+                    <RadioButton x:Name="NavLock" Content="Lock screen" Style="{StaticResource NavItem}" Checked="OnNav"
+                                 Tag="M4,4 H20 V16 H4 Z M8,20 H16 M12,16 V20" />
+                    <RadioButton x:Name="NavAuto" Content="Auto-lock" Style="{StaticResource NavItem}" Checked="OnNav"
+                                 Tag="M12,5 A8,8 0 1 1 11.99,5 M12,9 V13 L15,15 M9,2 H15" />
+                    <RadioButton x:Name="NavPhones" Content="Phones" Style="{StaticResource NavItem}" Checked="OnNav"
+                                 Tag="M7,2 H17 V22 H7 Z M11,18 H13" />
+                    <RadioButton x:Name="NavPrivacy" Content="Privacy and remote" Style="{StaticResource NavItem}" Checked="OnNav"
+                                 Tag="M12,3 L20,6 V12 C20,17 16.5,20 12,21 C7.5,20 4,17 4,12 V6 Z" />
+                    <RadioButton x:Name="NavSystem" Content="System" Style="{StaticResource NavItem}" Checked="OnNav"
+                                 Tag="M12,9 A3,3 0 1 1 11.99,9 M12,2 V5 M12,19 V22 M2,12 H5 M19,12 H22 M4.9,4.9 L7,7 M17,17 L19.1,19.1 M4.9,19.1 L7,17 M17,7 L19.1,4.9" />
+                </StackPanel>
             </DockPanel>
         </Border>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-            <StackPanel Margin="24,0,24,18">
-                <TextBlock x:Name="SecurityHeading" Style="{StaticResource Section}" />
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <Button x:Name="PasswordButton" DockPanel.Dock="Right" Click="OnPassword" VerticalAlignment="Center" />
-                        <TextBlock x:Name="PasswordState" DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                        <TextBlock Text="Lock password" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
+        <!-- Pages -->
+        <Grid Grid.Column="1" Background="{StaticResource GridLines}">
 
-                <TextBlock x:Name="ScreenHeading" Style="{StaticResource Section}" />
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <TextBox x:Name="OwnerText" DockPanel.Dock="Right" Width="270" MaxLength="24" VerticalAlignment="Center" LostFocus="OnSaveText" AutomationProperties.Name="Name on the intro" />
-                        <TextBlock Text="Name on the intro" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <TextBox x:Name="MessageText" DockPanel.Dock="Right" Width="270" MaxLength="140" VerticalAlignment="Center" LostFocus="OnSaveText" AutomationProperties.Name="Lock screen message" />
-                        <TextBlock Text="Message" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <StackPanel x:Name="Swatches" Orientation="Horizontal" />
-                            <Button x:Name="PictureButton" Content="PICTURE" Click="OnChoosePicture" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <TextBlock Text="Background" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="IntroSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Intro animation" />
-                        <TextBlock Text="Intro animation" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="OutroSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Unlock animation" />
-                        <TextBlock Text="Unlock animation" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="SoundSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Sounds" />
-                        <TextBlock Text="Sounds" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
+            <!-- Overview -->
+            <ScrollViewer x:Name="OverviewPage" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <StackPanel Margin="26,22,26,22">
+                    <local:CutBorder Cut="16" BorderThickness="1" BorderBrush="#14FFFFFF" Padding="0">
+                        <local:CutBorder.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#17171B" Offset="0" />
+                                <GradientStop Color="#0B0B0D" Offset="1" />
+                            </LinearGradientBrush>
+                        </local:CutBorder.Background>
+                        <Grid>
+                            <Rectangle Height="5" VerticalAlignment="Top" Fill="{StaticResource Hazard}" Opacity="0.8" />
+                            <DockPanel Margin="24,24,24,22">
+                                <StackPanel DockPanel.Dock="Right" Width="200" VerticalAlignment="Center" Margin="20,0,0,0">
+                                    <Button x:Name="LockNow" Content="LOCK NOW" Style="{StaticResource BigButton}" Click="OnLockNow" MinHeight="50" />
+                                    <Button Content="TEST FOR 30 SECONDS" Click="OnTestLock" Margin="0,8,0,0" MinHeight="36" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="HeroEyebrow" Style="{StaticResource Eyebrow}" />
+                                    <TextBlock x:Name="HeroState" FontSize="44" FontWeight="Bold" Margin="0,6,0,4" />
+                                    <TextBlock x:Name="StateLine" FontFamily="{StaticResource Body}" FontSize="13" Foreground="{StaticResource Soft}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Grid>
+                    </local:CutBorder>
 
-                <TextBlock x:Name="AutoLockHeading" Style="{StaticResource Section}" />
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <StackPanel x:Name="IdleChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
-                        <TextBlock Text="Lock when idle" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <TextBox x:Name="DailyText" DockPanel.Dock="Right" Width="90" MaxLength="5" VerticalAlignment="Center" LostFocus="OnDailyChanged" AutomationProperties.Name="Lock every day at, HH:mm" />
-                        <TextBlock DockPanel.Dock="Right" Text="HH:mm, empty for never" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                        <TextBlock Text="Lock every day at" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <local:CutBorder Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="PAIR A PHONE" Style="{StaticResource RedButton}" Click="OnPair" MinHeight="30" />
+                                    <TextBlock x:Name="PhonesEyebrow" Style="{StaticResource Eyebrow}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <StackPanel x:Name="OverviewPhones" Margin="0,8,0,0" />
+                                <WrapPanel x:Name="FeatureChips" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </local:CutBorder>
+                        <local:CutBorder Grid.Column="2" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="ActivityEyebrow" Style="{StaticResource Eyebrow}" />
+                                <StackPanel x:Name="ActivityList" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </local:CutBorder>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
 
-                <TextBlock x:Name="PhonesHeading" Style="{StaticResource Section}" />
-                <StackPanel x:Name="Devices" />
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <Button DockPanel.Dock="Right" Content="PAIR" Style="{StaticResource RedButton}" Click="OnPair" VerticalAlignment="Center" />
-                        <Rectangle Width="8" Height="8" Stroke="{StaticResource Muted}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Margin="0,0,12,0">
-                            <Rectangle.RenderTransform><RotateTransform Angle="45" /></Rectangle.RenderTransform>
-                        </Rectangle>
-                        <TextBlock Text="Add a phone" Foreground="{StaticResource Soft}" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
+            <!-- Lock screen, with a live preview -->
+            <ScrollViewer x:Name="LockPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel Margin="26,22,26,22">
+                    <TextBlock x:Name="LockEyebrow" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="What people see when it's locked" Style="{StaticResource PageTitle}" />
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="330" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Border BorderBrush="#2EFFFFFF" BorderThickness="1" ClipToBounds="True">
+                                <Viewbox Stretch="Uniform">
+                                    <Grid Width="1280" Height="720" Background="#060607" ClipToBounds="True">
+                                        <Rectangle x:Name="PreviewColor" Fill="#060607" />
+                                        <Image x:Name="PreviewImage" Stretch="UniformToFill" />
+                                        <Rectangle x:Name="PreviewScrim" Fill="#B3000000" Visibility="Collapsed" />
+                                        <Rectangle Fill="{StaticResource GridLines}" />
+                                        <Border VerticalAlignment="Top" Height="56" Background="#99000000" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                                            <TextBlock x:Name="PreviewBrand" Margin="48,0" VerticalAlignment="Center" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Red}" />
+                                        </Border>
+                                        <StackPanel Margin="72,120,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                            <TextBlock x:Name="PreviewClock" FontSize="160" FontWeight="SemiBold" LineHeight="150" LineStackingStrategy="BlockLineHeight" />
+                                            <TextBlock x:Name="PreviewDate" FontSize="20" Foreground="{StaticResource Soft}" Margin="4,18,0,0" />
+                                        </StackPanel>
+                                        <local:CutBorder Cut="18" Width="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,72,88"
+                                                         Background="#D10A0A0C" BorderBrush="#8CFF3B4E" BorderThickness="1">
+                                            <StackPanel>
+                                                <Rectangle Height="8" Fill="{StaticResource Hazard}" Margin="18,0,0,0" Opacity="0.85" />
+                                                <StackPanel Margin="32,20,32,30">
+                                                    <TextBlock x:Name="PreviewRestricted" Foreground="{StaticResource Red}" FontSize="13" FontWeight="SemiBold" />
+                                                    <TextBlock x:Name="PreviewMessage" FontSize="34" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,18" />
+                                                    <local:CutBorder Cut="8" Height="48" Background="#16FFFFFF" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </local:CutBorder>
+                                        <local:CutBorder Cut="6" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,72,24,0" Background="{StaticResource Red}" Padding="12,5">
+                                            <TextBlock x:Name="PreviewTag" FontSize="16" FontWeight="Bold" Foreground="White" />
+                                        </local:CutBorder>
+                                    </Grid>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                       Text="Updates as you change things on the right. The real lock screen fills every monitor, with the intro first if it's on." />
+                            <Button Content="TEST FOR 30 SECONDS" Click="OnTestLock" HorizontalAlignment="Left" Margin="0,12,0,0" MinHeight="36" />
+                        </StackPanel>
+                        <local:CutBorder Grid.Column="2" Style="{StaticResource Card}" Padding="16,4" VerticalAlignment="Top">
+                            <StackPanel>
+                                <Border Style="{StaticResource RowLine}">
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox x:Name="OwnerText" DockPanel.Dock="Right" Width="150" MaxLength="24" VerticalAlignment="Center" LostFocus="OnSaveText" TextChanged="OnPreviewText" AutomationProperties.Name="Name on the intro" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Name on the intro" />
+                                            <TextBlock x:Name="IntroLine" Style="{StaticResource Note}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <StackPanel Margin="0,8">
+                                        <TextBlock Text="Message on the lock panel" />
+                                        <TextBox x:Name="MessageText" MaxLength="140" Margin="0,8,0,0" LostFocus="OnSaveText" TextChanged="OnPreviewText" AutomationProperties.Name="Lock screen message" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <StackPanel Margin="0,8">
+                                        <TextBlock Text="Background" />
+                                        <StackPanel Orientation="Horizontal" Margin="-4,8,0,0">
+                                            <StackPanel x:Name="Swatches" Orientation="Horizontal" />
+                                            <Button x:Name="PictureButton" Content="PICTURE" Click="OnChoosePicture" Margin="8,0,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <CheckBox x:Name="IntroSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Intro animation" />
+                                        <TextBlock Text="Intro animation" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <CheckBox x:Name="OutroSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Unlock animation" />
+                                        <TextBlock Text="Unlock animation" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <CheckBox x:Name="SoundSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Sounds" />
+                                        <TextBlock Text="Sounds" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Border>
+                                <Border BorderThickness="0" Padding="2,4">
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <Button x:Name="PasswordButton" DockPanel.Dock="Right" Click="OnPassword" VerticalAlignment="Center" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Lock password" />
+                                            <TextBlock x:Name="PasswordState" Style="{StaticResource Note}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
+                        </local:CutBorder>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
 
-                <TextBlock x:Name="SystemHeading" Style="{StaticResource Section}" />
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="RunAtSignIn" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnStartupChanged" AutomationProperties.Name="Start with Windows" />
-                        <TextBlock Text="Start with Windows" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="CallSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Live view from the phone" />
-                        <TextBlock Text="Live view from the phone" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="ControlSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Remote control from the phone" />
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Remote control from the phone" />
-                            <TextBlock Text="Mouse and keyboard from live view's screen mode, only while unlocked." Style="{StaticResource Note}" />
+            <!-- Auto-lock -->
+            <ScrollViewer x:Name="AutoPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel Margin="26,22,26,22" MaxWidth="720" HorizontalAlignment="Left">
+                    <TextBlock x:Name="AutoEyebrow" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="Lock it without thinking about it" Style="{StaticResource PageTitle}" />
+                    <local:CutBorder Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,4">
+                        <StackPanel>
+                            <Border Style="{StaticResource RowLine}">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <StackPanel x:Name="IdleChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Lock when idle" />
+                                        <TextBlock Text="No mouse or keyboard for this long." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border BorderThickness="0" Padding="2,4">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <TextBox x:Name="DailyText" DockPanel.Dock="Right" Width="90" MaxLength="5" VerticalAlignment="Center" LostFocus="OnDailyChanged" AutomationProperties.Name="Lock every day at" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Lock every day at" />
+                                        <TextBlock Text="HH:mm, for example 22:30. Leave empty for never." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                         </StackPanel>
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <CheckBox x:Name="PhotoSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Photo after 3 wrong passwords" />
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Photo after 3 wrong passwords" />
-                            <TextBlock Text="One webcam photo per lock, shown only on your phone, kept 10 days. The lock screen says so." Style="{StaticResource Note}" TextWrapping="Wrap" />
+                    </local:CutBorder>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Phones -->
+            <ScrollViewer x:Name="PhonesPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel Margin="26,22,26,22" MaxWidth="720" HorizontalAlignment="Left">
+                    <TextBlock x:Name="PhonesPageEyebrow" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="Phones that can control this laptop" Style="{StaticResource PageTitle}" />
+                    <local:CutBorder Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,4">
+                        <StackPanel>
+                            <StackPanel x:Name="Devices" />
+                            <DockPanel Style="{StaticResource Row}" Margin="2,4">
+                                <Button DockPanel.Dock="Right" Content="PAIR" Style="{StaticResource RedButton}" Click="OnPair" VerticalAlignment="Center" />
+                                <TextBlock Text="Add a phone" Foreground="{StaticResource Soft}" VerticalAlignment="Center" />
+                            </DockPanel>
                         </StackPanel>
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}">
-                    <DockPanel Style="{StaticResource Row}">
-                        <StackPanel x:Name="CornerChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Live view indicator" />
-                            <TextBlock Text="Corner for the chip shown while you watch or control." Style="{StaticResource Note}" />
+                    </local:CutBorder>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,10,0,0"
+                               Text="Removing a phone takes effect straight away, even if it's connected. Pairing again needs this window and a fresh code." />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Privacy and remote -->
+            <ScrollViewer x:Name="PrivacyPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel Margin="26,22,26,22" MaxWidth="720" HorizontalAlignment="Left">
+                    <TextBlock x:Name="PrivacyEyebrow" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="What your phone can see and do" Style="{StaticResource PageTitle}" />
+                    <local:CutBorder Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,4">
+                        <StackPanel>
+                            <Border Style="{StaticResource RowLine}">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <CheckBox x:Name="CallSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Live view from the phone" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Live view from the phone" />
+                                        <TextBlock Text="Camera or screen, with talking. The laptop always shows when it's being watched." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource RowLine}">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <CheckBox x:Name="ControlSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Remote control from the phone" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Remote control from the phone" />
+                                        <TextBlock Text="Mouse and keyboard from live view's screen mode, only while unlocked." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource RowLine}">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <CheckBox x:Name="PhotoSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Photo after 3 wrong passwords" />
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="Photo after 3 wrong passwords" />
+                                        <TextBlock Text="One webcam photo per lock, shown only on your phone, kept 10 days. The lock screen says so." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border BorderThickness="0" Padding="2,4">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <StackPanel x:Name="CornerChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Live view indicator" />
+                                        <TextBlock Text="Corner for the chip shown while you watch or control." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                         </StackPanel>
-                    </DockPanel>
-                </Border>
-                <Border Style="{StaticResource RowLine}" Padding="14,10">
-                    <StackPanel>
-                        <TextBlock Text="Network" />
-                        <TextBlock x:Name="NetworkText" Style="{StaticResource Note}" Margin="0,4,0,0" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+                    </local:CutBorder>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- System -->
+            <ScrollViewer x:Name="SystemPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel Margin="26,22,26,22" MaxWidth="720" HorizontalAlignment="Left">
+                    <TextBlock x:Name="SystemEyebrow" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="This laptop" Style="{StaticResource PageTitle}" />
+                    <local:CutBorder Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,4">
+                        <StackPanel>
+                            <Border Style="{StaticResource RowLine}">
+                                <DockPanel Style="{StaticResource Row}">
+                                    <CheckBox x:Name="RunAtSignIn" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnStartupChanged" AutomationProperties.Name="Start with Windows" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Start with Windows" />
+                                        <TextBlock Text="Needed for the phone to reach it after a restart." Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource RowLine}" Padding="2,12">
+                                <StackPanel>
+                                    <TextBlock Text="Files from the phone" />
+                                    <TextBlock x:Name="FilesText" Style="{StaticResource Note}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border BorderThickness="0" Padding="2,12">
+                                <StackPanel>
+                                    <TextBlock Text="Network" />
+                                    <TextBlock x:Name="NetworkText" Style="{StaticResource Note}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </local:CutBorder>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </Window>
