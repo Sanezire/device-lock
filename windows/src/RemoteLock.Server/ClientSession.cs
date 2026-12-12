@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, IAlarm? alarm, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -50,6 +50,11 @@ public sealed class ClientSession(
                 LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(4).ToList(), LocalNetwork.WakeAddresses()));
             // The state may have changed between reading it and registering for pushes.
             if (locks.Status != status) await SendStatusAsync(locks.Status);
+            if (alarm is not null)
+            {
+                alarm.Changed += OnAlarmChanged;
+                if (alarm.RingingSince is not null) OnAlarmChanged();
+            }
 
             while (await ReceiveAsync(IdleTimeout, stopping) is { } message)
             {
@@ -69,6 +74,7 @@ public sealed class ClientSession(
         finally
         {
             calls?.Lost(this);
+            if (alarm is not null) alarm.Changed -= OnAlarmChanged;
             _incoming?.Dispose();
             registry.Remove(this);
         }
@@ -104,7 +110,7 @@ public sealed class ClientSession(
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
          "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage",
-         "fileStart", "fileEnd", "fileCancel"];
+         "fileStart", "fileEnd", "fileCancel", "findStart", "findStop"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -255,6 +261,15 @@ public sealed class ClientSession(
                     if (_incoming is not null && _incoming.Id == m.Body) { _incoming.Dispose(); _incoming = null; }
                     await SendAsync(new ResultMessage(m.Seq, true, null));
                     break;
+                case "findStart":
+                    var findError = alarm is null ? "This laptop can't ring." : alarm.Start(Device.Name);
+                    if (findError is null) ActivityLog.Record(store, ActivityKinds.Alert, "Find my laptop alarm", Device.Name);
+                    await SendAsync(new ResultMessage(m.Seq, findError is null, findError));
+                    break;
+                case "findStop":
+                    alarm?.Stop();
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    break;
                 case "controlStop":
                     calls?.StopControl(this);
                     await SendAsync(new ResultMessage(m.Seq, true, null));
@@ -314,6 +329,16 @@ public sealed class ClientSession(
             .Select(d => new PhoneView(d.Id, d.Name, online.Contains(d.Id), d.LastSeen, d.Id == Device!.Id))
             .ToList();
         return settings.Read() with { Phones = phones };
+    }
+
+    private void OnAlarmChanged()
+    {
+        var since = alarm?.RingingSince;
+        _ = Task.Run(async () =>
+        {
+            try { await SendAsync(new AlarmMessage(since is not null, since)); }
+            catch (Exception) { socket.Abort(); }
+        });
     }
 
     public Task SendIceCandidateAsync(string candidateJson) => SendAsync(new CallIceMessage(candidateJson));

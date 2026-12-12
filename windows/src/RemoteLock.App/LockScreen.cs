@@ -111,6 +111,10 @@ public static class LockScreen
             if (live && EventWaitHandle.TryOpenExisting(CallService.ScreenEventName, out var shared))
                 using (shared) screen = shared.WaitOne(0);
             windows.ForEach(w => w.ShowCallNotice(live, screen, appearance.Owner));
+            var ringing = false;
+            if (EventWaitHandle.TryOpenExisting(AlarmService.EventName, out var alarm))
+                using (alarm) ringing = alarm.WaitOne(0);
+            windows.ForEach(w => w.ShowAlarm(ringing, appearance.Owner));
         };
         callTimer.Start();
 

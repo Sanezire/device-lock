@@ -131,9 +131,10 @@ var power = new FakePower();
 var photos = new FakePhotos();
 var screenMessages = new FakeScreenMessages();
 var files = new FakeFiles();
+var alarm = new FakeAlarm();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files, Alarm = alarm,
 });
 var phone = new Phone(server);
 
@@ -525,6 +526,35 @@ await Test("files from the phone land in the folder only when complete and intac
     for (var i = 0; i < 50 && Directory.GetFiles(files.Folder).Length > 2; i++) await Task.Delay(50);
     Check(Directory.GetFiles(files.Folder).Length == 2, "half file removed");
     Directory.Delete(files.Folder, true);
+});
+
+await Test("find my laptop rings, tells every phone, and stops", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    await phone.Request(d, "findStart", 1, null);
+    JsonElement first = await d.Receive(), second = await d.Receive();
+    var pushed = first.GetProperty("type").GetString() == "alarm" ? first : second;
+    var result = first.GetProperty("type").GetString() == "result" ? first : second;
+    Check(result.GetProperty("ok").GetBoolean() && pushed.GetProperty("ringing").GetBoolean(), "ringing pushed");
+    Check(alarm.From == "Test phone" && store.ListActivity(1)[0].Text == "Find my laptop alarm", "recorded");
+
+    // A phone connecting while it rings is told straight away.
+    using (var late = await phone.AuthenticateAsync(id))
+        Check((await late.Receive()).GetProperty("ringing").GetBoolean(), "late phone told");
+
+    alarm.Stop(); // stopped on the laptop
+    var stopped = await d.Receive();
+    Check(stopped.GetProperty("type").GetString() == "alarm" && !stopped.GetProperty("ringing").GetBoolean(), "stop pushed");
+    await phone.Request(d, "findStop", 2, null);
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "stop accepted");
+    server.RemoveDevice(id);
 });
 
 await Test("web pages cannot open the socket", async () =>

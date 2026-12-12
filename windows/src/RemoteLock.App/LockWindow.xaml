@@ -104,5 +104,16 @@
 
         <local:IntroView x:Name="Intro" Visibility="Collapsed" />
         <local:CallBanner x:Name="CallNotice" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,76,0,0" Visibility="Collapsed" />
+        <!-- Find my laptop: no stop button here, so only the password or the phone silences it -->
+        <local:CutBorder x:Name="AlarmNotice" Cut="14" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="72,0,0,48"
+                         Background="#F21A0507" BorderBrush="{StaticResource Red}" BorderThickness="1" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Margin="20,14,26,16">
+                <Ellipse x:Name="AlarmDot" Width="12" Height="12" Fill="{StaticResource Red}" VerticalAlignment="Center" />
+                <StackPanel Margin="14,0,0,0">
+                    <TextBlock x:Name="AlarmLabel" Foreground="{StaticResource Red}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock x:Name="AlarmText" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </local:CutBorder>
     </Grid>
 </Window>

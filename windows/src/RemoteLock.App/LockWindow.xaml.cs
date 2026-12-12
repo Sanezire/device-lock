@@ -59,6 +59,19 @@ public partial class LockWindow : Window
         CallNotice.Screen = screen;
         CallNotice.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
     }
+    public void ShowAlarm(bool ringing, string owner)
+    {
+        var showing = AlarmNotice.Visibility == Visibility.Visible;
+        if (ringing == showing) return;
+        AlarmNotice.Visibility = ringing ? Visibility.Visible : Visibility.Collapsed;
+        if (!ringing) { AlarmDot.BeginAnimation(OpacityProperty, null); return; }
+        Spaced.SetText(AlarmLabel, "FIND MY LAPTOP");
+        AlarmText.Text = $"{owner} is looking for this laptop";
+        if (SystemParameters.ClientAreaAnimation)
+            AlarmDot.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0.3, TimeSpan.FromSeconds(0.5))
+                { AutoReverse = true, RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+    }
+
     public void ShowPhoneMessage(string? text, string owner)
     {
         NotePanel.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;

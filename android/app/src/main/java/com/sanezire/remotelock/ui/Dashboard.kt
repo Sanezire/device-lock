@@ -29,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,7 @@ import com.sanezire.remotelock.UiState
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
@@ -62,7 +63,7 @@ fun Dashboard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm)
         }
     }
 }
@@ -115,7 +116,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -164,6 +165,8 @@ private fun Laptop(
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
     if (online) HudButton("LIVE VIEW AND TALK", enabled = true, primary = false, onClick = onLiveView)
+    if (online && state.alarmRinging) AlarmBar(state.alarmSince, onStopAlarm)
+    else if (online) HudButton("FIND LAPTOP", enabled = true, primary = false, onClick = onFind)
     if (online) PowerRow(laptop.name, onPower)
     if (online) HudButton("SEND A MESSAGE", enabled = true, primary = false, onClick = onNote)
     if (online) HudButton("SEND FILES", enabled = true, primary = false, onClick = onFiles)
@@ -252,4 +255,28 @@ private fun PowerRow(name: String, onPower: (String) -> Unit) {
             },
         )
     }
+}
+
+
+/** The find alarm is ringing on the laptop: how long for, and a way to stop it. */
+@Composable
+private fun AlarmBar(since: String?, onStop: () -> Unit) {
+    val started = remember(since) {
+        runCatching { java.time.OffsetDateTime.parse(since).toInstant().toEpochMilli() }.getOrNull() ?: System.currentTimeMillis()
+    }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(started) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    val seconds = ((now - started) / 1000).coerceAtLeast(0)
+    Row(
+        Modifier.fillMaxWidth().clip(Cut).background(Color(0xFF1A0507)).border(1.dp, Red, Cut).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Red))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("ALARM RINGING · %d:%02d".format(seconds / 60, seconds % 60), fontFamily = Chakra, fontWeight = FontWeight.Bold,
+                fontSize = 15.sp, letterSpacing = 1.5.sp, color = RedText)
+            Text("At full volume. Stops by itself after 10 minutes.", color = Soft, fontSize = 13.sp)
+        }
+    }
+    HudButton("STOP ALARM", enabled = true, primary = true, onClick = onStop)
 }

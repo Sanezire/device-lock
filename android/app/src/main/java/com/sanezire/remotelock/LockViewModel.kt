@@ -86,6 +86,9 @@ data class UiState(
     val showFiles: Boolean = false,
     val outgoing: List<OutgoingFile> = emptyList(),
     val sendingFiles: Boolean = false,
+    /** When the find alarm started ringing (ISO time), or null when it's quiet. */
+    val alarmSince: String? = null,
+    val alarmRinging: Boolean = false,
 )
 
 enum class FileState { Waiting, Sending, Sent, Failed }
@@ -299,6 +302,12 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeNote() = mutable.update { it.copy(showNote = false, message = null) }
+
+    // ---- Find my laptop ----
+
+    fun findLaptop() = request("findStart", null)
+
+    fun stopAlarm() = request("findStop", null)
 
     // ---- Send files ----
 
@@ -745,6 +754,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         is Event.FileAck -> onFileAck(event)
+                        is Event.Alarm -> mutable.update { it.copy(alarmRinging = event.ringing, alarmSince = event.since) }
                         is Event.FileError -> progress.update { if (it.id == event.id) it.copy(error = event.error) else it }
                         is Event.Settings -> mutable.update { it.copy(settings = event.settings) }
                         is Event.CallAnswer, is Event.CallIce, is Event.CallEnded -> onCallEvent(event)
@@ -761,7 +771,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             connectionLost()
-            mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false) }
+            mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false, alarmRinging = false, alarmSince = null) }
             // A call survives the link to the laptop dropping for a few seconds; it reconnects on the next "ready".
             if (mutable.value.call != null) callDropped()
             delay(wait)

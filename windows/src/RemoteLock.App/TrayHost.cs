@@ -11,6 +11,8 @@ namespace RemoteLock.App;
 public sealed class TrayHost : IDisposable
 {
     private FileInbox? _files;
+    private AlarmService? _alarm;
+    private bool _wasLocked;
     private readonly Application _app;
     private readonly Forms.NotifyIcon _icon = new();
     private SettingsWindow? _settings;
@@ -123,11 +125,18 @@ public sealed class TrayHost : IDisposable
             // Locking closes settings, so unlocking from the phone doesn't leave them open.
             if (status.Locked) _app.Dispatcher.BeginInvoke(() => _settings?.Close());
             if (!status.Locked && !status.WindowsLocked) _files?.Unlocked();
+            // Unlocking (with the password, or from the phone) stops the find alarm.
+            var lockedNow = status.Locked || status.WindowsLocked;
+            if (_wasLocked && !lockedNow) _alarm?.Stop();
+            _wasLocked = lockedNow;
+            _alarm?.LockChanged();
         };
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
 
         _files = new FileInbox(_app.Dispatcher, Store, () => Locks.Status.Locked || Locks.Status.WindowsLocked, () => _banner is not null);
         _ = Task.Run(() => IncomingFiles.CleanStale(_files.Folder));
+        _wasLocked = Locks.Status.Locked || Locks.Status.WindowsLocked;
+        _alarm = new AlarmService(_app.Dispatcher, Store, () => Locks.Status.Locked || Locks.Status.WindowsLocked);
         try
         {
             Server = await RemoteLockServer.StartAsync(new ServerOptions
@@ -138,6 +147,7 @@ public sealed class TrayHost : IDisposable
                 Photos = PhotoFiles,
                 ScreenMessages = new ScreenMessages(_app.Dispatcher, Store, () => _banner is not null),
                 Files = _files,
+                Alarm = _alarm,
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;
@@ -255,6 +265,7 @@ public sealed class TrayHost : IDisposable
     public void Dispose()
     {
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        _alarm?.Dispose();
         Calls.Dispose();
         _icon.Visible = false;
         _icon.Dispose();

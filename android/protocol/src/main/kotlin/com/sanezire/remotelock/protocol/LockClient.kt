@@ -127,6 +127,8 @@ sealed interface Event {
     /** JSON {candidate, sdpMid, sdpMLineIndex} from the laptop. */
     data class CallIce(val candidate: String) : Event
     data class CallEnded(val reason: String) : Event
+    /** The find alarm started or stopped; [since] is when it started (ISO time). */
+    data class Alarm(val ringing: Boolean, val since: String?) : Event
     data class FileAck(val id: String, val received: Long) : Event
     data class FileError(val id: String, val error: String) : Event
     /** The laptop refused this phone; retrying will not help. */
@@ -237,6 +239,7 @@ class LockClient(
             }
             "activityAdded" -> onEvent(Event.ActivityAdded(ActivityEntry.parse(m.getJSONObject("entry"))))
             "photo" -> onEvent(Event.Photo(m.getLong("seq"), m.getString("id"), java.util.Base64.getDecoder().decode(m.getString("data"))))
+            "alarm" -> onEvent(Event.Alarm(m.getBoolean("ringing"), if (m.isNull("since")) null else m.optString("since")))
             "fileAck" -> onEvent(Event.FileAck(m.getString("id"), m.getLong("received")))
             "fileError" -> onEvent(Event.FileError(m.getString("id"), m.getString("error")))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))

@@ -145,6 +145,8 @@ class MainActivity : FragmentActivity() {
                         onWake = model::wake,
                         onAlerts = model::openAlerts,
                         onFiles = model::openFiles,
+                        onFind = model::findLaptop,
+                        onStopAlarm = model::stopAlarm,
                     )
                 }
             }
