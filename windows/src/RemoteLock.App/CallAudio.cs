@@ -24,7 +24,7 @@ internal unsafe interface IMemoryBufferByteAccess
 /// offers it (then G722, then PCMU). If Windows reports no echo cancelling for the microphone, the old gate is used:
 /// the laptop sends silence while the phone's voice is playing.
 /// </summary>
-public sealed unsafe class CallAudio : IDisposable
+public sealed class CallAudio : IDisposable
 {
     private const int GraphRate = 48000;
     private const int FrameSamples = GraphRate / 50; // 20 ms
@@ -146,7 +146,7 @@ public sealed unsafe class CallAudio : IDisposable
         }
     }
 
-    private void OnCaptured()
+    private unsafe void OnCaptured()
     {
         if (_disposed != 0) return;
         using var frame = _captured.GetFrame();
@@ -179,7 +179,7 @@ public sealed unsafe class CallAudio : IDisposable
         catch (Exception e) { Log.Error("Encoding call audio failed", e); }
     }
 
-    private void OnPlaybackNeeded(AudioFrameInputNode node, FrameInputNodeQuantumStartedEventArgs args)
+    private unsafe void OnPlaybackNeeded(AudioFrameInputNode node, FrameInputNodeQuantumStartedEventArgs args)
     {
         var needed = args.RequiredSamples;
         if (needed <= 0 || _disposed != 0) return;
