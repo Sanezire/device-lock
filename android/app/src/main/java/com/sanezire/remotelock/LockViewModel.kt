@@ -516,6 +516,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                                 .forEach { request("getPhoto", it) }
                         }
                         is Event.Photo -> mutable.update { it.copy(photos = it.photos + (event.id to event.jpeg)) }
+                        // Something happened on the laptop: an open Activity screen shows it straight away.
+                        is Event.ActivityAdded -> if (mutable.value.showActivity) refreshActivity()
                         is Event.Result -> {
                             mutable.update { it.copy(busy = false, message = event.error) }
                             onCallEvent(event)
