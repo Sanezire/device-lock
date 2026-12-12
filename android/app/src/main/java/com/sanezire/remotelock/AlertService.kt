@@ -77,6 +77,11 @@ class AlertService : Service() {
     private val photoFor = mutableMapOf<String, ActivityEntry>()
     private var network: Network? = null
     private val myName = "${Build.MANUFACTURER} ${Build.MODEL}"
+    /**
+     * Keeps the processor running while alerts are on. Some phones (Infinix/XOS) freeze background apps even with
+     * a foreground service, so events would only be handled when the app is reopened; a held wake lock stops that.
+     */
+    private var awake: android.os.PowerManager.WakeLock? = null
 
     private val networkWatch = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(available: Network) {
@@ -104,6 +109,11 @@ class AlertService : Service() {
             return
         }
         runCatching { getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkWatch) }
+        awake = runCatching {
+            getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "IraacsLock:alerts")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
         restartLoop()
     }
 
@@ -114,6 +124,7 @@ class AlertService : Service() {
         runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkWatch) }
         scope.cancel()
         client?.close()
+        runCatching { awake?.takeIf { it.isHeld }?.release() }
         super.onDestroy()
     }
 
