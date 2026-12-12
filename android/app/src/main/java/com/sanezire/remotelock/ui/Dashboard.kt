@@ -20,7 +20,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -58,12 +86,19 @@ fun Dashboard(
     onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
-        Column(
-            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm, onMedia)
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (state.laptop == null) Pairing(state, onScan)
+                else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm, onMedia)
+            }
+            if (state.laptop != null && state.connection != Connection.Rejected)
+                BottomBar(enabled = state.connection == Connection.Online, onActivity, onAlerts, onSettings)
+            else Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
@@ -110,7 +145,7 @@ private fun Pairing(state: UiState, onScan: () -> Unit) {
     HudButton(if (state.pairing) "LINKING…" else "SCAN QR CODE", enabled = !state.pairing, primary = true, onClick = onScan)
 }
 
-private data class Look(val headline: String, val detail: String, val locked: Boolean, val accent: Color)
+private data class Look(val headline: String, val detail: String, val locked: Boolean, val alarming: Boolean, val chip: String)
 
 @Composable
 private fun Laptop(
@@ -121,63 +156,73 @@ private fun Laptop(
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
     val status = state.status.takeIf { online }
+    val canWake = state.connection == Connection.Offline && laptop.macs.isNotEmpty()
 
     val look = when {
-        state.connection == Connection.Rejected -> Look("UNLINKED", "The laptop removed this phone. Scan a new code.", false, Muted)
-        status == null && state.connection == Connection.Connecting -> Look("LINKING", "Looking for your laptop on this Wi-Fi.", false, Muted)
-        status == null -> Look("OFFLINE", "Check the laptop is awake and on the same Wi-Fi. Its password still works there.", false, Muted)
-        status.windowsLocked -> Look("WINDOWS", "Windows is locked. Sign in on the laptop.", true, Muted)
-        status.locked -> Look("LOCKED", "Remote unlock ready", true, Red)
-        else -> Look("UNLOCKED", "Lock it from here when you step away", false, TextMain)
+        state.connection == Connection.Rejected -> Look("Unlinked", "The laptop removed this phone. Scan a new code to link it again.", false, false, "UNLINKED")
+        status == null && state.connection == Connection.Connecting -> Look("Linking", "Looking for your laptop on this Wi-Fi and Tailscale.", false, false, "LINKING")
+        status == null -> Look("Offline", "It's asleep, off, or has no internet. Its password still works at the laptop.", false, false, "OFFLINE")
+        status.windowsLocked -> Look("Windows lock", "Windows is locked. Sign in at the laptop.", true, false, "LOCKED")
+        status.locked -> Look("Locked", "Nobody can use it until you unlock it here or enter its password there.", true, true, "LOCKED")
+        else -> Look("Unlocked", "Someone can use it right now. Lock it when you step away.", false, false, "ONLINE")
     }
-    val accent by animateColorAsState(look.accent, label = "accent")
+    var powerOpen by remember { mutableStateOf(false) }
 
+    // Top bar: which laptop, and the connection at a glance.
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(laptop.name.uppercase(), Modifier.weight(1f), fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.5.sp, color = TextMain, maxLines = 1)
-        Box(Modifier.size(7.dp).rotate(45f).background(if (online) Red else Muted))
-        Label(if (online) "LIVE" else state.connection.name.uppercase(), if (online) TextMain else Muted)
-    }
-    HazardStripe(if (look.locked && look.accent == Red) Red.copy(alpha = 0.8f) else Line)
-
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-    ) {
-        Emblem(look, accent)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(look.headline, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 52.sp, letterSpacing = 5.sp, color = TextMain, maxLines = 1)
-            Text(look.detail, Modifier.padding(top = 8.dp), color = Soft, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Box(Modifier.size(20.dp, 22.dp).clip(Hexagon).background(Red), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(15.dp, 17.dp).clip(Hexagon).background(Void))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(laptop.name.uppercase(), fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp,
+                color = TextMain, maxLines = 1)
+            Text(if (online) "Connected" else if (state.connection == Connection.Connecting) "Connecting…" else "Not connected",
+                color = Muted, fontSize = 12.sp)
+        }
+        val chipColor = if (look.alarming) RedText else if (online) TextMain else Muted
+        Row(Modifier.clip(Cut).background(Color(0x0FFFFFFF)).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(chipColor))
+            Text(look.chip, Modifier.padding(start = 6.dp), fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+                letterSpacing = 1.5.sp, color = chipColor)
         }
     }
 
-    ErrorLine(state)
-    when {
-        state.connection == Connection.Rejected -> HudButton("SCAN QR CODE", enabled = !state.pairing, primary = true, onClick = onScan)
-        status?.locked == true -> HudButton("UNLOCK LAPTOP", enabled = !state.busy && !status.windowsLocked, primary = true, onClick = onUnlock)
-        else -> HudButton("LOCK LAPTOP", enabled = status != null && !state.busy && !status.windowsLocked, primary = false, onClick = onLock)
+    StatusPanel(look) {
+        when {
+            state.connection == Connection.Rejected -> HudButton(if (state.pairing) "LINKING…" else "SCAN QR CODE", enabled = !state.pairing, primary = true, onClick = onScan)
+            status?.locked == true && !status.windowsLocked -> HoldButton("HOLD TO UNLOCK", enabled = !state.busy, onDone = onUnlock)
+            status != null && !status.windowsLocked -> HudButton("LOCK NOW", enabled = !state.busy, primary = true, onClick = onLock)
+            canWake -> HudButton("WAKE LAPTOP", enabled = true, primary = false, onClick = onWake)
+        }
     }
+    if (canWake) Text("Wake works only on the same Wi-Fi as the laptop, with wake-on-LAN turned on. A sleeping laptop isn't on Tailscale.",
+        color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    ErrorLine(state)
 
-    if (state.connection != Connection.Rejected && status == null && state.connection == Connection.Offline &&
-        laptop.macs.isNotEmpty()) {
-        HudButton("WAKE LAPTOP", enabled = true, primary = true, onClick = onWake)
-        Text("Wake works only on the same Wi-Fi as the laptop, with wake-on-LAN turned on. A sleeping laptop isn't on Tailscale.",
+    if (online && state.alarmRinging) AlarmBar(state.alarmSince, onStopAlarm)
+    if (online) {
+        val locked = status?.locked == true || status?.windowsLocked == true
+        val media = state.media
+        val tiles = listOf(
+            Tile(TileIcon.Live, "Live view", "Camera, screen, talk", onLiveView),
+            Tile(TileIcon.Find, "Find laptop", if (state.alarmRinging) "Ringing now" else "Loud alarm", onFind, active = state.alarmRinging),
+            Tile(TileIcon.Message, "Message", if (locked) "On its lock screen" else "On its screen", onNote),
+            Tile(TileIcon.Files, "Send files", "To Downloads", onFiles),
+            Tile(TileIcon.Media, "Media", if (media?.title != null) "${media.app ?: "Playing"} · ${media.volume}%" else "Play, pause, volume", onMedia),
+            Tile(TileIcon.Power, "Power", "Sleep, restart, off", { powerOpen = true }),
+        )
+        tiles.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { TileBox(it, Modifier.weight(1f)) } }
+        }
+    } else if (state.connection != Connection.Rejected) {
+        Text("Live view, messages, files, media and power appear here once the laptop is connected.",
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    if (online) HudButton("LIVE VIEW AND TALK", enabled = true, primary = false, onClick = onLiveView)
-    if (online && state.alarmRinging) AlarmBar(state.alarmSince, onStopAlarm)
-    else if (online) HudButton("FIND LAPTOP", enabled = true, primary = false, onClick = onFind)
-    if (online) PowerRow(laptop.name, onPower)
-    if (online) HudButton("SEND A MESSAGE", enabled = true, primary = false, onClick = onNote)
-    if (online) HudButton("SEND FILES", enabled = true, primary = false, onClick = onFiles)
-    if (online) HudButton("MEDIA AND VOLUME", enabled = true, primary = false, onClick = onMedia)
-    if (online) HudButton("ACTIVITY", enabled = true, primary = false, onClick = onActivity)
-    if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
-    if (state.connection != Connection.Rejected) HudButton("ALERTS", enabled = true, primary = false, onClick = onAlerts)
 
     var confirming by remember { mutableStateOf(false) }
     TextButton(onClick = { confirming = true }, Modifier.fillMaxWidth()) {
-        Text("FORGET THIS LAPTOP", fontFamily = Chakra, fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 1.5.sp, color = Muted)
+        Text("FORGET THIS LAPTOP", fontFamily = Chakra, fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 1.5.sp, color = Muted)
     }
     if (confirming) {
         AlertDialog(
@@ -190,24 +235,208 @@ private fun Laptop(
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
         )
     }
+    if (powerOpen) PowerSheet(laptop.name, canWake = laptop.macs.isNotEmpty(), onPower = onPower, onWake = onWake) { powerOpen = false }
 }
 
+/** The state in big type, with the one action that matters under it. */
 @Composable
-private fun Emblem(look: Look, accent: Color) {
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.25f, 0.55f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "glow",
+private fun StatusPanel(look: Look, action: @Composable () -> Unit) {
+    val glow by rememberInfiniteTransition(label = "glow").animateFloat(
+        0.22f, 0.4f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "glow",
     )
-    val filled = look.locked && accent == Red
-    Box(Modifier.size(220.dp).semantics { contentDescription = look.headline.lowercase() }, contentAlignment = Alignment.Center) {
-        if (filled) Box(Modifier.size(200.dp).alpha(pulse).blur(40.dp).clip(CircleShape).background(Red))
-        Box(Modifier.size(190.dp, 210.dp).clip(Hexagon).background(accent.copy(alpha = if (filled) 0.35f else 0.3f)))
-        Box(
-            Modifier.size(if (filled) 160.dp else 186.dp, if (filled) 178.dp else 206.dp).clip(Hexagon)
-                .background(if (filled) Red else Color(0xFF0B0B0D)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(58.dp)) { padlock(if (filled) Color.White else accent, open = !look.locked) }
+    val background = if (look.alarming) Brush.linearGradient(listOf(Color(0xFF2A070C), Color(0xFF0E0405)))
+        else Brush.linearGradient(listOf(Color(0xFF16161A), Color(0xFF0B0B0D)))
+    Box(
+        Modifier.fillMaxWidth().clip(Cut).background(background)
+            .border(1.dp, if (look.alarming) Red.copy(alpha = 0.45f) else Color(0x14FFFFFF), Cut),
+    ) {
+        // The emblem as a watermark, cut off by the right edge.
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 54.dp, y = (-14).dp).size(200.dp, 212.dp)
+            .alpha(if (look.alarming) glow else 0.08f).clip(Hexagon).background(if (look.alarming) Red else TextMain)) {
+            Box(Modifier.align(Alignment.Center).size(170.dp, 182.dp).clip(Hexagon).background(Color(0xFF0B0B0D).copy(alpha = 0.9f)))
         }
+        if (look.alarming) HazardStripe(Red.copy(alpha = 0.85f), Modifier.align(Alignment.TopStart).fillMaxWidth())
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("RIGHT NOW", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 2.5.sp,
+                color = if (look.alarming) RedText else Muted, modifier = Modifier.padding(top = 4.dp))
+            Text(look.headline, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 46.sp, color = TextMain, maxLines = 1)
+            Text(look.detail, color = Soft, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(end = 40.dp))
+            Spacer(Modifier.height(8.dp))
+            action()
+        }
+    }
+}
+
+/** Unlocking takes a deliberate hold, so a stray tap never does it. The fingerprint is asked for after. */
+@Composable
+private fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onDone)
+    Box(
+        Modifier.fillMaxWidth().height(58.dp).clip(Cut).background(Color(0x14FFFFFF))
+            .semantics {
+                contentDescription = "Unlock the laptop"
+                onClick(label = "Unlock") { if (enabled) done(); enabled }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(onPress = {
+                    val filling = scope.launch {
+                        progress.animateTo(1f, tween(900, easing = LinearEasing))
+                        done()
+                    }
+                    tryAwaitRelease()
+                    if (progress.value < 1f) filling.cancel()
+                    scope.launch { progress.animateTo(0f, tween(200)) }
+                })
+            },
+    ) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Red))
+        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(20.dp)) { drawIcon(TileIcon.Finger, Color.White) }
+            Text(if (progress.value > 0f) "KEEP HOLDING" else label, Modifier.padding(start = 10.dp), fontFamily = Chakra,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = 2.sp, color = if (enabled) Color.White else Muted)
+        }
+    }
+}
+
+private enum class TileIcon { Live, Find, Message, Files, Media, Power, Finger, Sleep, Restart }
+
+private data class Tile(val icon: TileIcon, val title: String, val hint: String, val onClick: () -> Unit, val active: Boolean = false)
+
+@Composable
+private fun TileBox(tile: Tile, modifier: Modifier, danger: Boolean = false) {
+    Column(
+        modifier.height(104.dp).clip(Cut).background(if (tile.active) Color(0xFF1A0507) else Color(0xFF0F0F12))
+            .border(1.dp, if (tile.active || danger) Red.copy(alpha = 0.6f) else Color(0x12FFFFFF), Cut)
+            .clickable(onClickLabel = tile.title, onClick = tile.onClick).padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val color = if (danger || tile.active) RedText else TextMain
+        Canvas(Modifier.size(22.dp)) { drawIcon(tile.icon, color) }
+        Column {
+            Text(tile.title, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = color, maxLines = 1)
+            if (tile.hint.isNotEmpty()) Text(tile.hint, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Line icons on a 24-unit grid. */
+private fun DrawScope.drawIcon(icon: TileIcon, color: Color) {
+    val u = size.minDimension / 24f
+    val stroke = Stroke(width = 1.7f * u, cap = StrokeCap.Square, join = StrokeJoin.Miter)
+    fun line(vararg points: Float, close: Boolean = false) = drawPath(Path().apply {
+        moveTo(points[0] * u, points[1] * u)
+        var i = 2
+        while (i < points.size) { lineTo(points[i] * u, points[i + 1] * u); i += 2 }
+        if (close) close()
+    }, color, style = stroke)
+    fun circle(x: Float, y: Float, r: Float) = drawCircle(color, r * u, Offset(x * u, y * u), style = stroke)
+    fun arc(x: Float, y: Float, r: Float, start: Float, sweep: Float) =
+        drawArc(color, start, sweep, false, Offset((x - r) * u, (y - r) * u), Size(2 * r * u, 2 * r * u), style = stroke)
+    when (icon) {
+        TileIcon.Live -> { line(3f, 6f, 16f, 6f, 16f, 18f, 3f, 18f, close = true); line(16f, 10f, 21f, 7f, 21f, 17f, 16f, 14f) }
+        TileIcon.Find -> { circle(12f, 12f, 3f); circle(12f, 12f, 8f); line(12f, 2f, 12f, 6f); line(12f, 18f, 12f, 22f); line(2f, 12f, 6f, 12f); line(18f, 12f, 22f, 12f) }
+        TileIcon.Message -> line(3f, 5f, 21f, 5f, 21f, 16f, 9f, 16f, 4f, 20f, 4f, 16f, 3f, 16f, close = true)
+        TileIcon.Files -> { line(6f, 3f, 14f, 3f, 18f, 7f, 18f, 21f, 6f, 21f, close = true); line(14f, 3f, 14f, 7f, 18f, 7f); line(12f, 11f, 12f, 17f); line(9f, 14f, 12f, 17f, 15f, 14f) }
+        TileIcon.Media -> { line(9f, 18f, 9f, 6f, 19f, 4f, 19f, 16f); circle(6.5f, 18f, 2.5f); circle(16.5f, 16f, 2.5f) }
+        TileIcon.Power -> { line(12f, 3f, 12f, 11f); arc(12f, 13f, 8f, -50f, 280f) }
+        TileIcon.Finger -> { arc(12f, 12f, 7f, 180f, 160f); line(10f, 20f, 10f, 12f); arc(12f, 12f, 2f, 180f, 180f); line(14f, 12f, 14f, 19f); line(5f, 12f, 5f, 15f) }
+        TileIcon.Sleep -> arc(12f, 12f, 8f, 60f, 260f)
+        TileIcon.Restart -> { arc(12f, 12f, 8f, 20f, 300f); line(20f, 4f, 20f, 9f, 15f, 9f) }
+    }
+}
+
+/** Sleep, restart and shut down, each confirmed (and fingerprinted) before it's sent; plus wake. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PowerSheet(name: String, canWake: Boolean, onPower: (String) -> Unit, onWake: () -> Unit, onClose: () -> Unit) {
+    var confirming by remember { mutableStateOf<PowerChoice?>(null) }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color(0xFF101013), shape = Cut) {
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Power", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = TextMain)
+            Text("Asks for your fingerprint. Restart and shut down give whoever is at the laptop a countdown.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            val icons = mapOf("sleep" to TileIcon.Sleep, "restart" to TileIcon.Restart, "shutdown" to TileIcon.Power)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                powerChoices(name).forEach { choice ->
+                    TileBox(Tile(icons.getValue(choice.action), choice.label.lowercase().replaceFirstChar { it.uppercase() }, "", { confirming = choice }),
+                        Modifier.weight(1f), danger = choice.danger)
+                }
+            }
+            if (canWake) {
+                Text("WHEN IT'S ASLEEP", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted,
+                    modifier = Modifier.padding(top = 8.dp))
+                HudButton("WAKE LAPTOP · SAME WI-FI ONLY", enabled = true, primary = false) { onClose(); onWake() }
+            }
+        }
+    }
+    confirming?.let { choice ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            shape = Cut,
+            containerColor = Panel,
+            title = { Text(choice.title, fontFamily = Chakra, fontWeight = FontWeight.Bold) },
+            text = { Text(choice.body, color = Soft) },
+            confirmButton = {
+                TextButton(onClick = { confirming = null; onClose(); onPower(choice.action) }) {
+                    Text(choice.label, color = RedText, fontFamily = Chakra, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = null }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+}
+
+/** Home, plus the places you visit: Activity, Alerts and the laptop's settings. */
+@Composable
+private fun BottomBar(enabled: Boolean, onActivity: () -> Unit, onAlerts: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF0A0A0C)).drawBehind {
+            drawLine(Color(0x12FFFFFF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+        }.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        NavItem("HOME", NavIcon.Home, selected = true, enabled = true, Modifier.weight(1f)) {}
+        NavItem("ACTIVITY", NavIcon.Activity, selected = false, enabled = enabled, Modifier.weight(1f), onActivity)
+        NavItem("ALERTS", NavIcon.Alerts, selected = false, enabled = true, Modifier.weight(1f), onAlerts)
+        NavItem("LAPTOP", NavIcon.Laptop, selected = false, enabled = enabled, Modifier.weight(1f), onSettings)
+    }
+}
+
+private enum class NavIcon { Home, Activity, Alerts, Laptop }
+
+@Composable
+private fun NavItem(label: String, icon: NavIcon, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = when { selected -> TextMain; enabled -> Muted; else -> Muted.copy(alpha = 0.4f) }
+    Column(
+        modifier.heightIn(min = 56.dp).clickable(enabled = enabled && !selected, onClick = onClick)
+            .semantics { if (selected) this.selected = true },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Box(Modifier.width(28.dp).height(2.dp).background(if (selected) Red else Color.Transparent))
+        Canvas(Modifier.size(22.dp)) {
+            val u = size.minDimension / 24f
+            val stroke = Stroke(width = 1.7f * u, cap = StrokeCap.Square)
+            fun path(vararg pts: Float, close: Boolean = false) = drawPath(Path().apply {
+                moveTo(pts[0] * u, pts[1] * u)
+                var i = 2
+                while (i < pts.size) { lineTo(pts[i] * u, pts[i + 1] * u); i += 2 }
+                if (close) close()
+            }, color, style = stroke)
+            when (icon) {
+                NavIcon.Home -> path(4f, 11f, 12f, 4f, 20f, 11f, 20f, 20f, 4f, 20f, close = true)
+                NavIcon.Activity -> path(3f, 12f, 7f, 12f, 10f, 5f, 14f, 19f, 17f, 12f, 21f, 12f)
+                NavIcon.Alerts -> {
+                    path(6f, 11f, 6f, 16f, 4f, 18f, 20f, 18f, 18f, 16f, 18f, 11f)
+                    drawArc(color, 180f, 180f, false, Offset(6f * u, 5f * u), Size(12f * u, 12f * u), style = stroke)
+                    path(10f, 21f, 14f, 21f)
+                }
+                NavIcon.Laptop -> { path(5f, 5f, 19f, 5f, 19f, 15f, 5f, 15f, close = true); path(2f, 19f, 22f, 19f) }
+            }
+        }
+        Text(label, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, letterSpacing = 1.5.sp, color = color)
     }
 }
 
@@ -222,42 +451,6 @@ private fun powerChoices(name: String) = listOf(
         "It shuts down in 15 seconds. Open apps close and unsaved work is lost. Whoever is at the laptop sees a countdown. " +
             "To turn it back on you'll need its power button.", true),
 )
-
-@Composable
-private fun PowerRow(name: String, onPower: (String) -> Unit) {
-    var confirming by remember { mutableStateOf<PowerChoice?>(null) }
-    Label("POWER", Muted)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        powerChoices(name).forEach { choice ->
-            Box(
-                Modifier.weight(1f).height(52.dp).clip(Cut).background(Raised)
-                    .clickable { confirming = choice },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(choice.label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp,
-                    color = if (choice.danger) RedText else TextMain)
-            }
-        }
-    }
-    confirming?.let { choice ->
-        AlertDialog(
-            onDismissRequest = { confirming = null },
-            shape = Cut,
-            containerColor = Panel,
-            title = { Text(choice.title, fontFamily = Chakra, fontWeight = FontWeight.Bold) },
-            text = { Text(choice.body, color = Soft) },
-            confirmButton = {
-                TextButton(onClick = { confirming = null; onPower(choice.action) }) {
-                    Text(choice.label, color = RedText, fontFamily = Chakra, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = null }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) }
-            },
-        )
-    }
-}
-
 
 /** The find alarm is ringing on the laptop: how long for, and a way to stop it. */
 @Composable
