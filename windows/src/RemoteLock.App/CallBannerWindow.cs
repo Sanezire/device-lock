@@ -46,7 +46,7 @@ public sealed class CallBannerWindow : Window
         {
             Cut = 8, Padding = new Thickness(10, 6, 10, 6),
             Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x08, 0x08, 0x0A)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0x3B, 0x4E)), BorderThickness = new Thickness(1),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0x3B, 0x4E)), BorderThickness = 1,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, _chipText } },
         };
         if (SystemParameters.ClientAreaAnimation)
