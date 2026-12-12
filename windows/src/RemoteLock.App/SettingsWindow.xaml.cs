@@ -82,11 +82,11 @@ public partial class SettingsWindow : Window
         var connected = _host?.Server?.Sessions.ConnectedDeviceIds ?? [];
         var locked = _host?.Locks.Status.Locked == true;
         HeroState.Text = !configured ? "Not set up" : locked ? "Locked" : "Unlocked";
-        var online = connected.Count == 1 ? "1 phone connected" : $"{connected.Count} phones connected";
+        var phonesOnline = connected.Count == 1 ? "1 phone connected" : $"{connected.Count} phones connected";
         var idle = AutoLock.IdleMinutes(_store);
         StateLine.Text = !configured ? "Set a lock password on the Lock screen page to start."
             : _host?.ServerError is not null ? $"Phones can't connect: {_host.ServerError}"
-            : $"{online}. {(idle > 0 ? $"Locks by itself after {idle} minutes idle." : "Locks only when you or your phone say so.")}";
+            : $"{phonesOnline}. {(idle > 0 ? $"Locks by itself after {idle} minutes idle." : "Locks only when you or your phone say so.")}";
         BuildOverview(connected);
         UpdatePreview();
         FilesText.Text = $"Saved in {_downloads ??= FileInbox.DownloadsFolder()}. Never opened automatically; Windows still warns before running a program from them.";
