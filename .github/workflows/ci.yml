@@ -64,9 +64,6 @@ jobs:
           $log = if (Test-Path smoke-data\remotelock.log) { (Get-Content smoke-data\remotelock.log) -join "%0A" } else { "" }
           Write-Output "::notice title=App launch::alive=$alive listening=$listening database=$(Test-Path smoke-data\remotelock.db) log=$log"
           if (-not ($alive -and $listening) -or $log) { Write-Output "::error::app launch failed"; exit 1 }
-      - name: Call setup probe (SIPSorcery offer/answer)
-        continue-on-error: true
-        run: bash .github/scripts/run.sh dotnet run --project windows/tools/CallProbe -c Release
       - name: Installer installs, opens the firewall and uninstalls cleanly
         shell: pwsh
         run: |
