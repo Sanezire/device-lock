@@ -68,6 +68,7 @@ class MainActivity : FragmentActivity() {
                         onControl = { confirmIdentity("Control the laptop", model::startControl) },
                         onStopControl = model::stopControl,
                         onInput = model::sendInput,
+                        onSendMessage = model::sendMessage,
                     )
                 } else if (state.showAlerts && state.laptop != null) {
                     BackHandler(onBack = model::closeAlerts)

@@ -83,8 +83,16 @@ import kotlin.math.abs
 fun CallScreen(
     state: UiState, controller: CallController?, onEnd: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
     onView: (screen: Boolean) -> Unit, onControl: () -> Unit, onStopControl: () -> Unit, onInput: (JSONObject) -> Unit,
+    onSendMessage: (text: String, keep: Boolean, sound: Boolean) -> Unit,
 ) {
     val call = state.call ?: return
+    var composing by rememberSaveable { mutableStateOf(false) }
+    val locked = state.status?.locked == true || state.status?.windowsLocked == true
+    val composer: @Composable (Boolean) -> Unit = { dark ->
+        MessageComposer(locked, dark, onClose = { composing = false }) { text, keep, sound ->
+            onSendMessage(text, keep, sound); composing = false
+        }
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.connected) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     val seconds = if (call.connected) ((now - call.startedAt) / 1000).coerceAtLeast(0) else 0
@@ -95,7 +103,8 @@ fun CallScreen(
     FullscreenEffect(fullscreen && controlling)
     if (fullscreen && controlling) {
         BackHandler { fullscreen = false }
-        FullscreenControl(call, controller, zoom, seconds, state.message, onExit = { fullscreen = false }, onEnd = onEnd, onInput = onInput)
+        FullscreenControl(call, controller, zoom, seconds, state.message, composing, { composing = !composing }, composer,
+            onExit = { fullscreen = false }, onEnd = onEnd, onInput = onInput)
         return
     }
 
@@ -107,6 +116,7 @@ fun CallScreen(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Red))
                     Text("CONTROLLING", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = RedText)
                     Text("%02d:%02d".format(seconds / 60, seconds % 60), Modifier.weight(1f), fontFamily = Chakra, fontSize = 13.sp, color = Muted)
+                    SmallAction("MSG", primary = false, active = composing) { composing = !composing }
                     SmallAction("⛶", primary = false) { fullscreen = true }
                     SmallAction("STOP", primary = false, onClick = onStopControl)
                     SmallAction("END", primary = true, onClick = onEnd)
@@ -119,6 +129,7 @@ fun CallScreen(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (call.connected) Red else Muted))
                     Text(if (call.connected) "LIVE %02d:%02d".format(seconds / 60, seconds % 60) else if (call.reconnecting) "RECONNECTING" else "CONNECTING",
                         fontFamily = Chakra, fontSize = 13.sp, letterSpacing = 1.5.sp, color = TextMain)
+                    if (call.connected) SmallAction("MSG", primary = false, active = composing) { composing = !composing }
                 }
                 Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ViewTab("CAMERA", selected = !call.screen, Modifier.weight(1f)) { onView(false) }
@@ -133,10 +144,12 @@ fun CallScreen(
             if (controlling) {
                 Text("Tap to click · hold to right-click · drag to move · two fingers to scroll or zoom",
                     fontSize = 12.sp, color = Muted, lineHeight = 16.sp)
+                if (composing) composer(false)
                 ControlKeys(call.editing, call.typingInto, onInput)
                 state.message?.let { Text(it, color = RedText, fontSize = 13.sp) }
             } else {
-                if (call.screen && call.connected) {
+                if (composing && call.connected) composer(false)
+                else if (call.screen && call.connected) {
                     ControlButton(starting = call.controlStarting, onClick = onControl)
                     Text("Asks for your fingerprint each time. Only works while the laptop is unlocked, and the laptop shows that it's being controlled.",
                         fontSize = 13.sp, color = Muted, lineHeight = 18.sp)
@@ -333,11 +346,12 @@ private fun Video(
 @Composable
 private fun FullscreenControl(
     call: com.sanezire.remotelock.CallState, controller: CallController?, zoom: ZoomState, seconds: Long, message: String?,
+    composing: Boolean, onCompose: () -> Unit, composer: @Composable (Boolean) -> Unit,
     onExit: () -> Unit, onEnd: () -> Unit, onInput: (JSONObject) -> Unit,
 ) {
     var shown by remember { mutableStateOf(true) }
     var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(shown, touched) { if (shown) { delay(4000); shown = false } }
+    LaunchedEffect(shown, touched, composing) { if (shown && !composing) { delay(4000); shown = false } }
     fun poke() { touched = System.currentTimeMillis() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Video(controller, call.connected, true, true, call.reconnecting, call.reconnectUntil, onInput, Modifier.fillMaxSize(), zoom, framed = false)
@@ -352,6 +366,7 @@ private fun FullscreenControl(
                 }
                 ZoomBar(zoom, compact = true)
                 Box(Modifier.weight(1f))
+                SmallAction("MSG", primary = false, active = composing) { onCompose(); poke() }
                 SmallAction("EXIT FULL SCREEN", primary = false) { onExit() }
                 SmallAction("END", primary = true, onClick = onEnd)
             }
@@ -364,8 +379,72 @@ private fun FullscreenControl(
                 Text(it, Modifier.clip(Cut).background(Color(0xCC08080A)).padding(horizontal = 12.dp, vertical = 6.dp),
                     color = Soft, fontSize = 13.sp)
             }
-            ControlKeys(call.editing, call.typingInto, onInput, compact = true)
+            if (composing) Box(Modifier.fillMaxWidth(0.8f)) { composer(true) }
+            else ControlKeys(call.editing, call.typingInto, onInput, compact = true)
         }
+    }
+}
+
+private const val MessageMax = 140
+
+/** A short message to the laptop's screen (or its lock screen when locked) without leaving the call. */
+@Composable
+private fun MessageComposer(locked: Boolean, dark: Boolean, onClose: () -> Unit, onSend: (String, Boolean, Boolean) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var keep by rememberSaveable { mutableStateOf(false) }
+    var sound by rememberSaveable { mutableStateOf(true) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    fun send() { if (text.isNotBlank()) { onSend(text.trim(), keep && !locked, sound); text = "" } }
+    Column(
+        Modifier.fillMaxWidth().clip(Cut).background(if (dark) Color(0xE008080A) else Raised)
+            .border(1.dp, Color(0x73E8102A), Cut)
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (locked) "MESSAGE TO THE LOCK SCREEN" else "MESSAGE TO THE LAPTOP", Modifier.weight(1f),
+                fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 2.sp, color = Red)
+            Box(Modifier.size(32.dp).selectable(false, role = Role.Button, onClick = onClose)
+                .semantics { contentDescription = "Close message" }, contentAlignment = Alignment.Center) {
+                Text("✕", color = Muted, fontSize = 16.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.replace('\n', ' ').take(MessageMax) },
+                singleLine = true,
+                textStyle = TextStyle(color = TextMain, fontSize = 15.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Red),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send() }),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(Cut).background(Color(0x1AFFFFFF))
+                    .padding(horizontal = 12.dp, vertical = 12.dp).focusRequester(focus)
+                    .semantics { contentDescription = "Message, up to $MessageMax characters" },
+            )
+            SmallAction("SEND", primary = true, Modifier.heightIn(min = 44.dp).alpha(if (text.isBlank()) 0.5f else 1f)) { send() }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!locked) Chip("KEEP", keep, "Keep it on screen") { keep = !keep }
+            Chip("SOUND", sound, "Play a sound") { sound = !sound }
+            Box(Modifier.weight(1f))
+            Text("${text.length} / $MessageMax", color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, on: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 34.dp).clip(Cut).background(if (on) Red else Color(0x1AFFFFFF))
+            .selectable(on, role = Role.Checkbox, onClick = onClick).padding(horizontal = 12.dp)
+            .semantics { contentDescription = "$label, ${if (on) "on" else "off"}" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (on) "✓ $text" else text, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+            letterSpacing = 1.sp, color = if (on) Color.White else Soft)
     }
 }
 
@@ -505,9 +584,9 @@ private fun ControlButton(starting: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SmallAction(text: String, primary: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SmallAction(text: String, primary: Boolean, modifier: Modifier = Modifier, active: Boolean = false, onClick: () -> Unit) {
     Box(
-        modifier.heightIn(min = 40.dp).clip(Cut).background(if (primary) Red else Color(0xCC1E1E24))
+        modifier.heightIn(min = 40.dp).clip(Cut).background(if (primary) Red else if (active) Color(0xFF5A1018) else Color(0xCC1E1E24))
             .selectable(false, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
