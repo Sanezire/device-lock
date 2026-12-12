@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,26 +36,26 @@ class EndToEndTest {
         shot("1-pairing")
         compose.activity.runOnUiThread { compose.activity.model.pair(code) }
 
-        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 30_000)
+        compose.waitUntilAtLeastOneExists(hasText("Locked"), 30_000)
         shot("2-locked")
 
-        // A CI emulator has no screen lock, so no identity prompt appears.
-        compose.onNodeWithText("UNLOCK LAPTOP").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("UNLOCKED"), 15_000)
+        // Unlocking is a hold. A CI emulator has no screen lock, so no identity prompt appears.
+        compose.onNodeWithContentDescription("Unlock the laptop").performTouchInput { longClick(durationMillis = 1500) }
+        compose.waitUntilAtLeastOneExists(hasText("Unlocked"), 15_000)
         shot("3-unlocked")
 
-        compose.onNodeWithText("LOCK LAPTOP").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 15_000)
+        compose.onNodeWithText("LOCK NOW").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Locked"), 15_000)
 
         // Laptop settings: load, change one, see it echoed back.
-        compose.onNodeWithText("LAPTOP SETTINGS").performScrollTo().performClick()
+        compose.onNodeWithText("LAPTOP").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Start with Windows"), 15_000)
         compose.onNodeWithContentDescription("Sounds on").assertExists()
         compose.onAllNodesWithText("OFF")[2].performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Sounds off"), 15_000)
         shot("4-settings")
         compose.onNodeWithText("‹ BACK").performScrollTo().performClick()
-        compose.waitUntilAtLeastOneExists(hasText("LOCKED"), 15_000)
+        compose.waitUntilAtLeastOneExists(hasText("Locked"), 15_000)
     }
 
     private fun shot(name: String) {
