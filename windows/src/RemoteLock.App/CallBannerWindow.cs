@@ -19,7 +19,7 @@ public sealed class CallBannerWindow : Window
 {
     private static readonly TimeSpan FullFor = TimeSpan.FromSeconds(3);
     private readonly CallBanner _banner;
-    private readonly Border _chip;
+    private readonly CutBorder _chip;
     private readonly TextBlock _chipText;
     private readonly DispatcherTimer _shrink = new() { Interval = FullFor };
     private readonly IStore _store;
