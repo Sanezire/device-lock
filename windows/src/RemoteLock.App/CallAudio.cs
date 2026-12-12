@@ -111,11 +111,22 @@ public sealed class CallAudio : IDisposable
         }
     }
 
-    public void SetFormat(AudioFormat format)
+    /// <summary>
+    /// The codec agreed with the phone. The library can hand it back with its codec unrecognised ("Unknown"), so
+    /// it's matched to our own list by payload number or name; our entry is what the encoder understands.
+    /// </summary>
+    public void SetFormat(AudioFormat negotiated)
     {
-        _format = format;
-        Log.Info($"Call audio codec: {format.Codec} ({format.ClockRate} Hz)");
+        var match = Formats.FirstOrDefault(f => f.Codec == negotiated.Codec && negotiated.Codec != AudioCodecsEnum.Unknown);
+        if (match.IsEmpty())
+            match = Formats.FirstOrDefault(f => string.Equals(f.FormatName, negotiated.FormatName, StringComparison.OrdinalIgnoreCase));
+        if (match.IsEmpty()) match = Formats.FirstOrDefault(f => f.FormatID == negotiated.FormatID);
+        _format = match.IsEmpty() ? Formats.First() : match;
+        Log.Info($"Call audio codec: {_format.Codec} ({PcmRate(_format)} Hz); negotiated {negotiated.Codec}/{negotiated.FormatName}/{negotiated.FormatID}");
     }
+
+    private int _encodeErrors;
+    private int _decodeErrors;
 
     public void Start()
     {
@@ -130,7 +141,11 @@ public sealed class CallAudio : IDisposable
         if (payload.Length == 0 || _disposed != 0) return;
         short[] pcm;
         try { pcm = _codec.DecodeAudio(payload, _format); }
-        catch (Exception) { return; }
+        catch (Exception e)
+        {
+            if (Interlocked.Increment(ref _decodeErrors) == 1) Log.Error($"Decoding the phone's audio failed ({_format.Codec})", e);
+            return;
+        }
         var rate = PcmRate(_format);
         if (_format.Codec == AudioCodecsEnum.OPUS && _opusStereo) pcm = Downmix(pcm);
         var samples = Upsample(pcm, rate);
@@ -176,7 +191,11 @@ public sealed class CallAudio : IDisposable
             var encoded = _codec.EncodeAudio(pcm, _format);
             if (encoded is { Length: > 0 }) _send((uint)(_format.RtpClockRate / 50), encoded);
         }
-        catch (Exception e) { Log.Error("Encoding call audio failed", e); }
+        catch (Exception e)
+        {
+            // Once, not every 20 ms (that filled the log and pushed out what came before).
+            if (Interlocked.Increment(ref _encodeErrors) == 1) Log.Error($"Encoding call audio failed ({_format.Codec})", e);
+        }
     }
 
     private unsafe void OnPlaybackNeeded(AudioFrameInputNode node, FrameInputNodeQuantumStartedEventArgs args)
@@ -292,6 +311,7 @@ public sealed class CallAudio : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (_encodeErrors > 1 || _decodeErrors > 1) Log.Info($"Call audio errors: {_encodeErrors} encoding, {_decodeErrors} decoding");
         try { _graph.Stop(); } catch (Exception) { }
         _graph.Dispose();
     }
