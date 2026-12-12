@@ -797,10 +797,12 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         is Event.FileAck -> onFileAck(event)
                         is Event.Media -> mutable.update { s ->
-                            val cover = when {
-                                event.media.coverId == null -> null
-                                event.cover != null -> event.media.coverId to event.cover
-                                else -> s.mediaCover?.takeIf { it.first == event.media.coverId }
+                            val id = event.media.coverId
+                            val bytes = event.cover
+                            val cover: Pair<String, ByteArray>? = when {
+                                id == null -> null
+                                bytes != null -> id to bytes
+                                else -> s.mediaCover?.takeIf { it.first == id }
                             }
                             s.copy(media = event.media, mediaCover = cover)
                         }
