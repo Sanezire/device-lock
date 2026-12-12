@@ -139,6 +139,7 @@ private fun ActivityRow(entry: ActivityEntry, photo: ByteArray?, onPhoto: (Activ
             "call" -> Box(marker.border(1.5.dp, Red))
             "unlocked" -> Box(marker.background(TextMain))
             "locked" -> Box(marker.background(Color(0xFF5B5B63)))
+            "message" -> Box(marker.border(1.5.dp, TextMain))
             else -> Box(marker.background(Red))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -160,43 +161,74 @@ private fun ActivityRow(entry: ActivityEntry, photo: ByteArray?, onPhoto: (Activ
 
 private const val NoteMax = 140
 
-/** Type a note and show it on the laptop's lock screen. */
+/**
+ * Send a message to the laptop: shown at the top of its screen when unlocked (for 5 seconds, or kept), or on its
+ * lock screen when locked.
+ */
 @Composable
-fun NoteScreen(state: UiState, onBack: () -> Unit, onShow: (String) -> Unit, onClear: () -> Unit) {
-    val showing = state.settings?.phoneMessage
-    var text by rememberSaveable(showing) { mutableStateOf(showing ?: "") }
-    val locked = state.status?.locked == true
+fun NoteScreen(state: UiState, onBack: () -> Unit, onSend: (text: String, keep: Boolean, sound: Boolean) -> Unit, onClear: () -> Unit) {
+    val locked = state.status?.locked == true || state.status?.windowsLocked == true
+    val showing = if (locked) state.settings?.phoneMessage else state.settings?.screenMessage
+    var text by rememberSaveable { mutableStateOf("") }
+    var keep by rememberSaveable { mutableStateOf(false) }
+    var sound by rememberSaveable { mutableStateOf(true) }
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column { PageTop(state, "Lock screen message", onBack) }
-            Text("Shown on the laptop's lock screen until you clear it or the laptop unlocks.", color = Soft, fontSize = 15.sp, lineHeight = 22.sp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column { PageTop(state, "Send a message", onBack) }
+            Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).rotate(45f).background(if (locked) Red else TextMain))
+                Text(if (locked) "Laptop is locked: shows on its lock screen until you clear it or it unlocks"
+                    else "Laptop is unlocked: shows at the top of its screen",
+                    Modifier.padding(start = 12.dp), color = Soft, fontSize = 14.sp, lineHeight = 19.sp)
+            }
             Text("MESSAGE", fontFamily = Chakra, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
             BasicTextField(
                 value = text,
                 onValueChange = { text = it.replace('\n', ' ').take(NoteMax) },
                 textStyle = TextStyle(color = TextMain, fontSize = 16.sp, lineHeight = 24.sp),
                 cursorBrush = SolidColor(Red),
-                modifier = Modifier.fillMaxWidth().height(150.dp).clip(Cut).background(Raised).padding(14.dp)
+                modifier = Modifier.fillMaxWidth().height(120.dp).clip(Cut).background(Raised).padding(14.dp)
                     .semantics { contentDescription = "Message, up to $NoteMax characters" },
             )
             Row {
                 Text("Up to $NoteMax characters", Modifier.weight(1f), color = Muted, fontSize = 13.sp)
                 Text("${text.length} / $NoteMax", color = Muted, fontSize = 13.sp)
             }
-            val since = state.settings?.phoneMessageAt?.let(::localTime)
-            when {
-                !locked -> Status("The laptop isn't locked. Lock it first to show a message.")
-                showing != null -> Status(if (since != null) "Showing on the laptop since ${since.format(Clock)}" else "Showing on the laptop")
-            }
+            if (!locked) CheckRow("Keep it on screen", "Otherwise it disappears after 5 seconds", keep) { keep = it }
+            CheckRow("Play a sound", "A short chime when it arrives", sound) { sound = it }
+            if (showing != null) Status("Showing now: \"$showing\"")
+            state.message?.let { Text(it, color = RedText, fontSize = 14.sp) }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                NoteButton("CLEAR", primary = false, enabled = showing != null, modifier = Modifier.weight(1f)) { onClear(); text = "" }
-                NoteButton("SHOW ON LAPTOP", primary = true, enabled = locked && text.isNotBlank() && text.trim() != showing,
-                    modifier = Modifier.weight(1f)) { onShow(text) }
+                NoteButton("CLEAR", primary = false, enabled = showing != null, modifier = Modifier.weight(1f)) { onClear() }
+                NoteButton("SEND", primary = true, enabled = text.isNotBlank() && state.status != null, modifier = Modifier.weight(1f)) {
+                    onSend(text.trim(), keep && !locked, sound)
+                    text = ""
+                }
             }
         }
     }
+}
+
+@Composable
+private fun CheckRow(label: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onChange(!checked) }
+            .semantics { contentDescription = "$label, ${if (checked) "on" else "off"}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(22.dp).background(if (checked) Red else Color.Transparent)
+                .border(2.dp, if (checked) Red else Muted),
+            contentAlignment = Alignment.Center,
+        ) { if (checked) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(label, color = TextMain, fontSize = 15.sp)
+            Text(note, color = Muted, fontSize = 12.sp)
+        }
+    }
+    HorizontalDivider(color = Line, thickness = 1.dp)
 }
 
 @Composable

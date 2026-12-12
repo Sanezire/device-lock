@@ -129,9 +129,10 @@ var locks = new SimulatedLockController(locked: true);
 var calls = new FakeCalls();
 var power = new FakePower();
 var photos = new FakePhotos();
+var screenMessages = new FakeScreenMessages();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages,
 });
 var phone = new Phone(server);
 
@@ -408,6 +409,42 @@ await Test("new activity is pushed to connected phones", async () =>
     }
     Check(pushed.GetProperty("type").GetString() == "activityAdded" &&
           pushed.GetProperty("entry").GetProperty("text").GetString() == "Push test", "pushed");
+    server.RemoveDevice(id);
+});
+
+await Test("messages go to the screen when unlocked and the lock screen when locked", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    if (!locks.Status.Locked) { await locks.LockAsync(); await d.Receive(); }
+
+    await phone.Request(d, "sendMessage", 1, "{\"text\":\"On the lock screen\",\"keep\":true,\"sound\":true}");
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "locked send");
+    Check((await d.Receive()).GetProperty("settings").GetProperty("phoneMessage").GetString() == "On the lock screen", "lock screen text");
+    Check(screenMessages.Shown[^1] is { OnLockScreen: true, Sound: true }, "sound only while locked");
+
+    await locks.UnlockAsync();
+    await d.Receive();
+    await phone.Request(d, "sendMessage", 2, "{\"text\":\"Dinner's ready\",\"keep\":true,\"sound\":false}");
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "unlocked send");
+    Check((await d.Receive()).GetProperty("settings").GetProperty("screenMessage").GetString() == "Dinner's ready", "kept message in settings");
+    Check(screenMessages.Shown[^1] is { Text: "Dinner's ready", Keep: true, Sound: false, OnLockScreen: false }, "shown on screen");
+    Check(store.ListActivity(1)[0] is { Kind: "message", Detail: "Dinner's ready" }, "recorded");
+
+    await phone.Request(d, "sendMessage", 3, "{\"text\":\"   \"}");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "empty accepted");
+    await d.Receive();
+    await phone.Request(d, "clearMessage", 4, null);
+    await d.Receive();
+    Check(!(await d.Receive()).GetProperty("settings").TryGetProperty("screenMessage", out _) && screenMessages.Cleared > 0, "cleared");
+    await locks.LockAsync();
+    await d.Receive();
     server.RemoveDevice(id);
 });
 

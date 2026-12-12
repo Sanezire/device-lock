@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -100,7 +100,7 @@ public sealed class ClientSession(
 
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
-         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto"];
+         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -136,8 +136,27 @@ public sealed class ClientSession(
                     await SendAsync(new ResultMessage(m.Seq, shown is null, shown));
                     await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
                     break;
+                case "sendMessage":
+                    var send = m.Body is null ? null : JsonSerializer.Deserialize<SendMessage>(m.Body, Protocol.Json);
+                    var text = send?.Text?.Trim().ReplaceLineEndings(" ") ?? "";
+                    var locked = locks.Status.Locked || locks.Status.WindowsLocked;
+                    string? sendError = text.Length == 0 ? "Type a message first."
+                        : text.Length > PhoneMessage.MaxLength ? $"Keep the message to {PhoneMessage.MaxLength} characters."
+                        : locked ? PhoneMessage.Show(store, text)
+                        : screenMessages is null ? "This laptop can't show messages on its screen." : null;
+                    if (sendError is null)
+                    {
+                        if (!locked) store.SetSetting(SettingKeys.ScreenMessage, send!.Keep ? text : null);
+                        screenMessages?.Show(text, send!.Keep, send.Sound, locked);
+                        ActivityLog.Record(store, ActivityKinds.Message, locked ? "Message on the lock screen" : "Message on the screen", text);
+                    }
+                    await SendAsync(new ResultMessage(m.Seq, sendError is null, sendError));
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
+                    break;
                 case "clearMessage":
                     PhoneMessage.Clear(store);
+                    store.SetSetting(SettingKeys.ScreenMessage, null);
+                    screenMessages?.Clear();
                     await SendAsync(new ResultMessage(m.Seq, true, null));
                     await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
                     break;

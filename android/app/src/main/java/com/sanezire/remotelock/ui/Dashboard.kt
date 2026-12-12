@@ -163,7 +163,7 @@ private fun Laptop(
     }
     if (online) HudButton("LIVE VIEW AND TALK", enabled = true, primary = false, onClick = onLiveView)
     if (online) PowerRow(laptop.name, onPower)
-    if (status?.locked == true && !status.windowsLocked) HudButton("MESSAGE ON LOCK SCREEN", enabled = true, primary = false, onClick = onNote)
+    if (online) HudButton("SEND A MESSAGE", enabled = true, primary = false, onClick = onNote)
     if (online) HudButton("ACTIVITY", enabled = true, primary = false, onClick = onActivity)
     if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
     if (state.connection != Connection.Rejected) HudButton("ALERTS", enabled = true, primary = false, onClick = onAlerts)

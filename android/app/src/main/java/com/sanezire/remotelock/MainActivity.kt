@@ -80,7 +80,7 @@ class MainActivity : FragmentActivity() {
                     ActivityScreen(state = state, onBack = model::closeActivity, onPhoto = model::viewPhoto)
                 } else if (state.showNote && state.laptop != null) {
                     BackHandler(onBack = model::closeNote)
-                    NoteScreen(state = state, onBack = model::closeNote, onShow = model::showNoteOnLaptop, onClear = model::clearNote)
+                    NoteScreen(state = state, onBack = model::closeNote, onSend = model::sendMessage, onClear = model::clearNote)
                 } else if (state.showSettings && state.laptop != null) {
                     BackHandler(onBack = model::closeSettings)
                     SettingsScreen(

@@ -22,6 +22,7 @@
     <Resource Include="Fonts\*.ttf" />
     <EmbeddedResource Include="Assets\app.ico" LogicalName="app.ico" />
     <EmbeddedResource Include="Assets\lock-crackle.wav" LogicalName="lock-crackle.wav" Condition="Exists('Assets\lock-crackle.wav')" />
+    <EmbeddedResource Include="Assets\message-chime.wav" LogicalName="message-chime.wav" />
     <EmbeddedResource Include="Assets\unlock-powerdown.wav" LogicalName="unlock-powerdown.wav" Condition="Exists('Assets\unlock-powerdown.wav')" />
   </ItemGroup>
   <ItemGroup>

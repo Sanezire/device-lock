@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -86,6 +88,15 @@ fun CallScreen(
     LaunchedEffect(call.connected) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     val seconds = if (call.connected) ((now - call.startedAt) / 1000).coerceAtLeast(0) else 0
     val controlling = call.controlling && call.screen
+    val zoom = remember { ZoomState() }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(controlling) { if (!controlling) { fullscreen = false; zoom.reset() } }
+    FullscreenEffect(fullscreen && controlling)
+    if (fullscreen && controlling) {
+        BackHandler { fullscreen = false }
+        FullscreenControl(call, controller, zoom, seconds, onExit = { fullscreen = false }, onEnd = onEnd, onInput = onInput)
+        return
+    }
 
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (controlling) 12.dp else 20.dp, vertical = 12.dp),
@@ -95,8 +106,9 @@ fun CallScreen(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Red))
                     Text("CONTROLLING", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = RedText)
                     Text("%02d:%02d".format(seconds / 60, seconds % 60), Modifier.weight(1f), fontFamily = Chakra, fontSize = 13.sp, color = Muted)
-                    SmallAction("STOP", primary = false, onStopControl)
-                    SmallAction("END", primary = true, onEnd)
+                    SmallAction("⛶", primary = false) { fullscreen = true }
+                    SmallAction("STOP", primary = false, onClick = onStopControl)
+                    SmallAction("END", primary = true, onClick = onEnd)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,8 +125,9 @@ fun CallScreen(
                 }
             }
 
+            if (controlling) ZoomBar(zoom, Modifier.fillMaxWidth())
             Video(controller, call.connected, call.screen, controlling, call.reconnecting, call.reconnectUntil, onInput,
-                Modifier.fillMaxWidth().weight(1f))
+                Modifier.fillMaxWidth().weight(1f), zoom)
 
             if (controlling) {
                 Text("Tap to click · hold to right-click · drag to move · two fingers to scroll or zoom",
@@ -154,34 +167,13 @@ fun CallScreen(
 private fun Video(
     controller: CallController?, connected: Boolean, screen: Boolean, controlling: Boolean,
     reconnecting: Boolean, reconnectUntil: Long, onInput: (JSONObject) -> Unit, modifier: Modifier,
+    zoom: ZoomState, framed: Boolean = true,
 ) {
-    var aspect by remember { mutableFloatStateOf(16f / 9f) }
-    var box by remember { mutableStateOf(Size.Zero) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
     var tap by remember { mutableStateOf<Offset?>(null) }
-    LaunchedEffect(controlling) { if (!controlling) { scale = 1f; offset = Offset.Zero } }
     LaunchedEffect(tap) { if (tap != null) { delay(400); tap = null } }
     val send by rememberUpdatedState(onInput)
 
-    // Where the video sits inside the box before zooming (fitted and centred).
-    fun videoRect(): Pair<Offset, Size> {
-        if (box.width <= 0f || box.height <= 0f) return Offset.Zero to Size.Zero
-        val fitWidth = minOf(box.width, box.height * aspect)
-        val size = Size(fitWidth, fitWidth / aspect)
-        return Offset((box.width - size.width) / 2, (box.height - size.height) / 2) to size
-    }
-
-    /** A touch in the box to a fraction of the laptop's screen, or null outside the picture. */
-    fun toScreen(touch: Offset): Pair<Double, Double>? {
-        val (origin, size) = videoRect()
-        if (size.width <= 0f) return null
-        val centre = Offset(box.width / 2, box.height / 2)
-        val p = centre + (touch - centre - offset) / scale
-        val x = ((p.x - origin.x) / size.width).toDouble()
-        val y = ((p.y - origin.y) / size.height).toDouble()
-        return if (x in 0.0..1.0 && y in 0.0..1.0) x to y else null
-    }
+    fun toScreen(touch: Offset) = zoom.toScreen(touch)
 
     fun pointer(type: String, at: Offset, button: String? = null, extra: (JSONObject) -> Unit = {}) {
         val (x, y) = toScreen(at) ?: return
@@ -190,13 +182,13 @@ private fun Video(
 
     Box(
         modifier.clipToBounds().background(Color(0xFF15161A))
-            .then(if (controlling) Modifier.border(2.dp, Red.copy(alpha = 0.7f)) else Modifier)
-            .onSizeChanged { box = Size(it.width.toFloat(), it.height.toFloat()) }
+            .then(if (controlling && framed) Modifier.border(2.dp, Red.copy(alpha = 0.7f)) else Modifier)
+            .onSizeChanged { zoom.box = Size(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(controlling) {
                 if (!controlling) return@pointerInput
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
-                    val first = awaitFirstDown(requireUnconsumed = false)
+                    val first = awaitFirstDown(requireUnconsumed = true)
                     first.consume()
                     val startedAt = System.currentTimeMillis()
                     var mode = 0 // 0 undecided, 1 dragging, 2 two fingers, 3 finished (long press)
@@ -243,11 +235,7 @@ private fun Video(
                                     else if (panSoFar.getDistance() > slop) twoFinger = 2
                                 }
                                 if (twoFinger == 1) {
-                                    scale = (scale * factor).coerceIn(1f, 4f)
-                                    val (_, size) = videoRect()
-                                    val maxX = (scale - 1f) * size.width / 2
-                                    val maxY = (scale - 1f) * size.height / 2
-                                    offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+                                    zoom.zoomBy(factor, pan)
                                 } else if (twoFinger == 2) {
                                     scrollPending += pan.y
                                     if (abs(scrollPending) >= 15f) {
@@ -282,18 +270,18 @@ private fun Video(
     ) {
         if (controller != null) {
             Box(
-                Modifier.aspectRatio(aspect).graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
+                Modifier.aspectRatio(zoom.aspect).graphicsLayer {
+                    scaleX = zoom.scale
+                    scaleY = zoom.scale
+                    translationX = zoom.offset.x
+                    translationY = zoom.offset.y
                 },
             ) {
                 AndroidView(
                     factory = { context ->
                         TextureRenderer(context).apply {
                             init(controller.egl.eglBaseContext)
-                            onFrameSize = { w, h -> if (w > 0 && h > 0) aspect = w.toFloat() / h }
+                            onFrameSize = { w, h -> if (w > 0 && h > 0) zoom.aspect = w.toFloat() / h }
                             controller.setRenderer(this)
                         }
                     },
@@ -332,9 +320,45 @@ private fun Video(
                     fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
             }
         }
-        if (controlling && scale > 1.01f) {
-            Text("%.1f×".format(scale), Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xA6000000))
-                .padding(horizontal = 8.dp, vertical = 4.dp), fontFamily = Chakra, fontSize = 11.sp, letterSpacing = 1.sp, color = TextMain)
+        if (controlling && zoom.scale > 1.01f) {
+            Joystick(zoom, Modifier.align(Alignment.BottomStart).padding(16.dp))
+            MiniMap(zoom, Modifier.align(Alignment.TopEnd).padding(10.dp))
+        }
+    }
+}
+
+/** Landscape, edge to edge: the laptop's screen fills the phone and the controls float over it. */
+@Composable
+private fun FullscreenControl(
+    call: com.sanezire.remotelock.CallState, controller: CallController?, zoom: ZoomState, seconds: Long,
+    onExit: () -> Unit, onEnd: () -> Unit, onInput: (JSONObject) -> Unit,
+) {
+    var shown by remember { mutableStateOf(true) }
+    var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(shown, touched) { if (shown) { delay(4000); shown = false } }
+    fun poke() { touched = System.currentTimeMillis() }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Video(controller, call.connected, true, true, call.reconnecting, call.reconnectUntil, onInput, Modifier.fillMaxSize(), zoom, framed = false)
+        if (shown) {
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 40.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.clip(Cut).background(Color(0xB308080A)).padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Red))
+                    Text("CONTROLLING %02d:%02d".format(seconds / 60, seconds % 60), Modifier.padding(start = 8.dp),
+                        fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp, color = RedText)
+                }
+                ZoomBar(zoom, compact = true)
+                Box(Modifier.weight(1f))
+                SmallAction("EXIT FULL SCREEN", primary = false) { onExit() }
+                SmallAction("END", primary = true, onClick = onEnd)
+            }
+        } else {
+            SmallAction("⌄ CONTROLS", primary = false, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { shown = true; poke() }
+        }
+        Column(Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 16.dp).fillMaxWidth(0.55f),
+            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ControlKeys(call.editing, call.typingInto, onInput, compact = true)
         }
     }
 }
@@ -343,7 +367,8 @@ private const val Sentinel = "​​​​"
 
 /** The key row and the hidden field that brings up the phone's keyboard and turns typing into input. */
 @Composable
-private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObject) -> Unit) {
+private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObject) -> Unit, compact: Boolean = false) {
+    var more by remember { mutableStateOf(false) }
     var mods by remember { mutableStateOf(setOf<String>()) }
     var field by remember { mutableStateOf(TextFieldValue(Sentinel, TextRange(Sentinel.length))) }
     var keyboardOpen by remember { mutableStateOf(false) }
@@ -374,7 +399,27 @@ private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObj
         }
     }
 
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    if (compact) {
+        // Landscape: the main keys, and ⋯ for the rest.
+        if (more) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            KeyButton("TAB", dark = true) { key("tab") }
+            KeyButton("←", label = "Left", dark = true) { key("left") }
+            KeyButton("↑", label = "Up", dark = true) { key("up") }
+            KeyButton("↓", label = "Down", dark = true) { key("down") }
+            KeyButton("→", label = "Right", dark = true) { key("right") }
+            KeyButton("DEL", dark = true) { key("delete") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            KeyButton("⌨", active = keyboardOpen, label = "Keyboard", dark = true) { openKeyboard(!keyboardOpen) }
+            KeyButton("ESC", dark = true) { key("esc") }
+            listOf("ctrl" to "CTRL", "alt" to "ALT", "win" to "WIN").forEach { (name, text) ->
+                KeyButton(text, active = name in mods, label = "$text, held for the next key", dark = true) {
+                    mods = if (name in mods) mods - name else mods + name
+                }
+            }
+            KeyButton("⋯", active = more, label = "More keys", dark = true) { more = !more }
+        }
+    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         KeyButton("⌨", active = keyboardOpen, label = "Keyboard") { openKeyboard(!keyboardOpen) }
         KeyButton("ESC") { key("esc") }
         KeyButton("TAB") { key("tab") }
@@ -417,9 +462,9 @@ private fun ControlKeys(editing: Boolean, typingInto: String?, onInput: (JSONObj
 }
 
 @Composable
-private fun KeyButton(text: String, active: Boolean = false, label: String = text, onClick: () -> Unit) {
+private fun KeyButton(text: String, active: Boolean = false, label: String = text, dark: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 44.dp).clip(Cut).background(if (active) Red else Raised)
+        Modifier.heightIn(min = 44.dp).clip(Cut).background(if (active) Red else if (dark) Color(0xB308080A) else Raised)
             .selectable(active, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -442,9 +487,9 @@ private fun ControlButton(starting: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SmallAction(text: String, primary: Boolean, onClick: () -> Unit) {
+private fun SmallAction(text: String, primary: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 40.dp).clip(Cut).background(if (primary) Red else Raised)
+        modifier.heightIn(min = 40.dp).clip(Cut).background(if (primary) Red else Color(0xCC1E1E24))
             .selectable(false, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {

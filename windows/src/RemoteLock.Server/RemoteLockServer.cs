@@ -23,6 +23,8 @@ public sealed record ServerOptions
     public IPowerControl? Power { get; init; }
     /// <summary>Photos taken on wrong passwords; null when this host has none.</summary>
     public IPhotoStore? Photos { get; init; }
+    /// <summary>Messages at the top of the laptop's screen; null when this host has no screen.</summary>
+    public IScreenMessages? ScreenMessages { get; init; }
     /// <summary>0 picks a free port.</summary>
     public int Port { get; init; } = Protocol.DefaultPort;
     public string LaptopName { get; init; } = Environment.MachineName;
@@ -121,7 +123,7 @@ public sealed class RemoteLockServer : IAsyncDisposable
             var services = context.RequestServices;
             var session = new ClientSession(socket, options.Store, options.Pairing, options.Locks,
                 services.GetRequiredService<SessionRegistry>(), info, services.GetRequiredService<ISettingsService>(), options.Calls,
-                options.Power, options.Photos, services.GetRequiredService<ILogger<ClientSession>>());
+                options.Power, options.Photos, options.ScreenMessages, services.GetRequiredService<ILogger<ClientSession>>());
             var lifetime = services.GetRequiredService<IHostApplicationLifetime>();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, lifetime.ApplicationStopping);

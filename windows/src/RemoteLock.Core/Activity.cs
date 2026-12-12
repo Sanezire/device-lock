@@ -12,6 +12,7 @@ public static class ActivityKinds
     public const string Failed = "failed";
     public const string Call = "call";
     public const string Alert = "alert";
+    public const string Message = "message";
 }
 
 /// <summary>What happened to the laptop, newest first, shown on the phone's Activity screen.</summary>
@@ -77,6 +78,18 @@ public static class Photos
             store.UpdateActivity(entry with { Photo = null });
     }
 }
+
+/// <summary>A message from the phone shown at the top of the laptop's (unlocked) screen.</summary>
+public interface IScreenMessages
+{
+    /// <param name="keep">Stays until closed on the laptop or cleared from the phone; otherwise 5 seconds.</param>
+    /// <param name="onLockScreen">The laptop is locked: the text goes to the lock screen, so only play the sound.</param>
+    void Show(string text, bool keep, bool sound, bool onLockScreen);
+    void Clear();
+}
+
+/// <param name="Text">Up to 140 characters.</param>
+public sealed record SendMessage(string? Text, bool Keep = false, bool Sound = true);
 
 /// <summary>A note from the paired phone, shown on the lock screen until cleared or the laptop unlocks.</summary>
 public static class PhoneMessage

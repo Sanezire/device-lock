@@ -39,6 +39,7 @@ public static class SettingKeys
     public const string AutoLockIdle = "autolock.idle";   // minutes, absent = off
     public const string PhoneMessage = "lock.phone-message";       // shown on the lock screen until cleared or unlocked
     public const string PhoneMessageAt = "lock.phone-message.at";
+    public const string ScreenMessage = "screen.message";   // a kept message showing at the top of the unlocked screen
     public const string AutoLockAt = "autolock.at";       // "HH:mm" local time, absent = off
 }
 

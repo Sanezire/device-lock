@@ -132,6 +132,7 @@ public sealed class TrayHost : IDisposable
                 Settings = PhoneSettings,
                 Calls = Calls,
                 Photos = PhotoFiles,
+                ScreenMessages = new ScreenMessages(_app.Dispatcher, Store, () => _banner is not null),
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;

@@ -21,7 +21,7 @@ public sealed record LaptopSettings(
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
     bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null,
     string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null,
-    bool Control = true, string IndicatorCorner = "top-right", bool Photo = false);
+    bool Control = true, string IndicatorCorner = "top-right", bool Photo = false, string? ScreenMessage = null);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -85,7 +85,8 @@ public sealed partial class StoreSettingsService(
         Core.PhoneMessage.Since(store),
         store.GetSetting(SettingKeys.ControlEnabled) != "off",
         SettingDefaults.Corner(store),
-        Photos.Enabled(store));
+        Photos.Enabled(store),
+        store.GetSetting(SettingKeys.ScreenMessage));
 
     public string? Apply(SettingsChange change)
     {

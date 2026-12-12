@@ -276,7 +276,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     fun openAlerts() = mutable.update { it.copy(showAlerts = true, message = null) }
     fun closeAlerts() = mutable.update { it.copy(showAlerts = false, message = null) }
 
-    fun showNoteOnLaptop(text: String) = request("showMessage", text.trim())
+    fun sendMessage(text: String, keep: Boolean, sound: Boolean) =
+        request("sendMessage", JSONObject().put("text", text).put("keep", keep).put("sound", sound).toString())
 
     fun clearNote() = request("clearMessage", null)
 

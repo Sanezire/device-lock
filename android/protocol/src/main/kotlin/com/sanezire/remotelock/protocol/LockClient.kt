@@ -63,6 +63,8 @@ data class LaptopSettings(
     val indicatorCorner: String = "top-right",
     /** A webcam photo on the third wrong password of a lock. */
     val photo: Boolean = false,
+    /** A message kept at the top of the laptop's screen, if any. */
+    val screenMessage: String? = null,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -85,6 +87,7 @@ data class LaptopSettings(
                 o.optBoolean("control", true),
                 o.optString("indicatorCorner", "top-right"),
                 o.optBoolean("photo", false),
+                if (o.has("screenMessage") && !o.isNull("screenMessage")) o.getString("screenMessage") else null,
             )
         }
     }
