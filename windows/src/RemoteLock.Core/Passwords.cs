@@ -75,8 +75,10 @@ public sealed class AttemptThrottle(TimeProvider? clock = null)
     public void RecordFailure()
     {
         _failures++;
-        if (_failures >= 5)
-            _blockedUntil = _clock.GetUtcNow() + TimeSpan.FromSeconds(Math.Min(60, 5 * (_failures - 4)));
+        // 5 s, 10 s, ... up to a minute; after 20 wrong tries, 5 minutes each (the owner still has the phone
+        // and Windows sign-in, so this never locks them out).
+        var delay = _failures >= 20 ? 300 : _failures >= 5 ? Math.Min(60, 5 * (_failures - 4)) : 0;
+        if (delay > 0) _blockedUntil = _clock.GetUtcNow() + TimeSpan.FromSeconds(delay);
     }
 
     public void Reset() { _failures = 0; _blockedUntil = default; }

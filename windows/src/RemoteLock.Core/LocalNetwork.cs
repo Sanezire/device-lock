@@ -52,6 +52,16 @@ public static class LocalNetwork
     }
 
     /// <summary>
+    /// <see cref="IsLocal"/>, and a Tailscale-range sender must have reached us on our own Tailscale address:
+    /// on some networks (carrier or hotspot NAT) ordinary neighbours use the same 100.64.0.0/10 range.
+    /// </summary>
+    public static bool IsAllowed(IPAddress remote, IPAddress? local)
+    {
+        if (!IsLocal(remote)) return false;
+        return !IsTailnet(remote) || (local is not null && (IsTailnet(local) || IPAddress.IsLoopback(local)));
+    }
+
+    /// <summary>
     /// The server refuses anything that did not come from this machine, the local network or the owner's
     /// Tailscale network. (Who may actually do anything is still decided by the phone's signature.)
     /// </summary>

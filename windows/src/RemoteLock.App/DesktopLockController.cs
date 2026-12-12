@@ -55,6 +55,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
             var session = await Task.Run(() => Start(testSeconds));
             if (session is null) return LockOutcome.Fail("The lock screen could not start.");
             _session = session;
+            _escapeRecorded = false;
             ThreadPool.RegisterWaitForSingleObject(session.Unlocking, (_, timedOut) =>
             {
                 if (!timedOut) _ = OnPasswordAcceptedAsync(session);
@@ -174,7 +175,11 @@ public sealed class DesktopLockController : ILockController, IDisposable
             try
             {
                 if (_session != session) return;
-                if (Native.WaitForSingleObject(session.Process, 0) != 0) continue;
+                if (Native.WaitForSingleObject(session.Process, 0) != 0)
+                {
+                    KeepOnLockDesktop(session);
+                    continue;
+                }
 
                 Native.GetExitCodeProcess(session.Process, out var code);
                 _session = null;
@@ -192,6 +197,24 @@ public sealed class DesktopLockController : ILockController, IDisposable
             }
             finally { _gate.Release(); }
         }
+    }
+
+    private bool _escapeRecorded;
+
+    /// <summary>
+    /// Windows can move input back to the normal desktop while we are locked, for example when Task Manager
+    /// is chosen from the Ctrl+Alt+Del screen. Unless the lock screen is leaving (password accepted) or
+    /// Windows' own lock is up, move it straight back.
+    /// </summary>
+    private void KeepOnLockDesktop(Session session)
+    {
+        if (Status.WindowsLocked || session.Unlocking.WaitOne(0)) return;
+        if (Native.InputDesktopName() != Native.DefaultDesktop) return;
+        if (!Native.SwitchDesktop(session.Desktop)) return;
+        Log.Info("Input left the lock screen; switched it back");
+        if (_escapeRecorded) return;
+        _escapeRecorded = true;
+        Record(ActivityKinds.Alert, "Blocked leaving the lock screen", "Switched back from the normal desktop");
     }
 
     private async Task ReleaseAfterAsync(Session session, int seconds)

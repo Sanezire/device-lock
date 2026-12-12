@@ -48,9 +48,11 @@ await Test("guessing is delayed but never permanently blocked", () => Sync(() =>
     var throttle = new AttemptThrottle(clock);
     for (var i = 0; i < 4; i++) throttle.RecordFailure();
     Check(throttle.RemainingDelay == TimeSpan.Zero, "early delay");
+    for (var i = 0; i < 15; i++) throttle.RecordFailure();
+    Check(throttle.RemainingDelay == TimeSpan.FromSeconds(60), "minute cap");
     for (var i = 0; i < 100; i++) throttle.RecordFailure();
-    Check(throttle.RemainingDelay == TimeSpan.FromSeconds(60), "cap");
-    clock.Now += TimeSpan.FromSeconds(61);
+    Check(throttle.RemainingDelay == TimeSpan.FromMinutes(5), "cap");
+    clock.Now += TimeSpan.FromSeconds(301);
     Check(throttle.RemainingDelay == TimeSpan.Zero, "expiry");
 }));
 
@@ -96,6 +98,10 @@ await Test("only local network addresses are accepted", () => Sync(() =>
         Check(LocalNetwork.IsLocal(IPAddress.Parse(ok)), ok);
     foreach (var no in new[] { "8.8.8.8", "172.32.0.1", "::ffff:1.1.1.1", "2001:4860::1", "100.128.0.1", "100.63.255.255" })
         Check(!LocalNetwork.IsLocal(IPAddress.Parse(no)), no);
+    var tail = IPAddress.Parse("100.101.102.103");
+    Check(LocalNetwork.IsAllowed(tail, IPAddress.Parse("100.64.0.9")), "tailnet to tailnet");
+    Check(!LocalNetwork.IsAllowed(tail, IPAddress.Parse("192.168.1.20")), "CGNAT neighbour on the Wi-Fi");
+    Check(LocalNetwork.IsAllowed(IPAddress.Parse("192.168.1.5"), IPAddress.Parse("192.168.1.20")), "LAN");
 }));
 
 await Test("mDNS recognises our queries and ignores junk", () => Sync(() =>

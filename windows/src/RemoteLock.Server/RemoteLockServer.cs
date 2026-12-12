@@ -102,7 +102,7 @@ public sealed class RemoteLockServer : IAsyncDisposable
         {
             var remote = context.Connection.RemoteIpAddress;
             // Browsers always send Origin; the phone app never does.
-            if (remote is null || !LocalNetwork.IsLocal(remote) || context.Request.Headers.ContainsKey("Origin"))
+            if (remote is null || !LocalNetwork.IsAllowed(remote, context.Connection.LocalIpAddress) || context.Request.Headers.ContainsKey("Origin"))
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
             else await next(context);
         });

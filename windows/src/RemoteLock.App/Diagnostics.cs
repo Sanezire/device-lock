@@ -91,6 +91,10 @@ internal static class Diagnostics
                 Check(Native.InputDesktopName() != Native.DefaultDesktop, "input moved to the private desktop");
                 await Task.Delay(1500);
                 Check(locks.Status.Locked, "stays locked");
+                // Something moving input to the normal desktop (Task Manager from Ctrl+Alt+Del) is undone.
+                Native.SwitchToDefault();
+                for (var i = 0; i < 20 && Native.InputDesktopName() == Native.DefaultDesktop; i++) await Task.Delay(100);
+                Check(Native.InputDesktopName() != Native.DefaultDesktop && locks.Status.Locked, "switching away is undone");
                 Check((await locks.UnlockAsync("UNLOCKED BY SELF TEST")).Ok, "unlock");
                 Check(locks.OutroShowing, "unlock animation shown");
                 Check(Native.InputDesktopName() == Native.DefaultDesktop, "back on the normal desktop");
