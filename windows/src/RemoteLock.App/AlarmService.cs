@@ -196,13 +196,14 @@ internal static class SystemVolume
 
     public static bool SetLevel(float level)
     {
-        try { return Endpoint().SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), ref _context) == 0; }
+        try { return Endpoint().SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), ref _context) >= 0; }
         catch (Exception e) { Log.Error("Couldn't change the volume", e); return false; }
     }
 
     public static bool SetMute(bool muted)
     {
-        try { return Endpoint().SetMute(muted, ref _context) == 0; }
+        // S_FALSE (1) just means it was already like that.
+        try { return Endpoint().SetMute(muted, ref _context) >= 0; }
         catch (Exception e) { Log.Error("Couldn't change the volume", e); return false; }
     }
 

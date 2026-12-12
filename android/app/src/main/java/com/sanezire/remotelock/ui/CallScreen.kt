@@ -114,8 +114,13 @@ fun CallScreen(
             if (controlling) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Red))
-                    Text("CONTROLLING", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = RedText)
-                    Text("%02d:%02d".format(seconds / 60, seconds % 60), Modifier.weight(1f), fontFamily = Chakra, fontSize = 13.sp, color = Muted)
+                    // The time sits under the label, so the buttons on the right never squeeze it.
+                    Column(Modifier.weight(1f)) {
+                        Text("CONTROLLING", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp,
+                            color = RedText, maxLines = 1, softWrap = false)
+                        Text("%02d:%02d".format(seconds / 60, seconds % 60), fontFamily = Chakra, fontSize = 12.sp, color = Muted,
+                            maxLines = 1, softWrap = false)
+                    }
                     SmallAction("MSG", primary = false, active = composing) { composing = !composing }
                     SmallAction("⛶", primary = false) { fullscreen = true }
                     SmallAction("STOP", primary = false, onClick = onStopControl)
