@@ -8,3 +8,9 @@ local.properties
 *.user
 *.db
 *.pfx
+
+# Signing keys never go in the repo
+*.jks
+*.keystore
+*.pfx
+out.txt
