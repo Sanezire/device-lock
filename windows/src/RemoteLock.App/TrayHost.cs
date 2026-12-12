@@ -148,6 +148,7 @@ public sealed class TrayHost : IDisposable
                 ScreenMessages = new ScreenMessages(_app.Dispatcher, Store, () => _banner is not null),
                 Files = _files,
                 Alarm = _alarm,
+                Media = new MediaControl(),
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;

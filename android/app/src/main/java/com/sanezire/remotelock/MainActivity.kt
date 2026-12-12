@@ -24,6 +24,7 @@ import com.sanezire.remotelock.ui.AlertsScreen
 import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.NoteScreen
 import com.sanezire.remotelock.ui.FilesScreen
+import com.sanezire.remotelock.ui.MediaScreen
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
@@ -106,6 +107,16 @@ class MainActivity : FragmentActivity() {
                 } else if (state.showActivity && state.laptop != null) {
                     BackHandler(onBack = model::closeActivity)
                     ActivityScreen(state = state, onBack = model::closeActivity, onPhoto = model::viewPhoto)
+                } else if (state.showMedia && state.laptop != null) {
+                    BackHandler(onBack = model::closeMedia)
+                    MediaScreen(
+                        state = state,
+                        onBack = model::closeMedia,
+                        onControl = model::mediaControl,
+                        onVolume = { level -> model.mediaVolume(level = level) },
+                        onStep = { change -> model.mediaVolume(change = change) },
+                        onMute = { mute -> model.mediaVolume(mute = mute) },
+                    )
                 } else if (state.showFiles && state.laptop != null) {
                     BackHandler(onBack = model::closeFiles)
                     FilesScreen(
@@ -147,6 +158,7 @@ class MainActivity : FragmentActivity() {
                         onFiles = model::openFiles,
                         onFind = model::findLaptop,
                         onStopAlarm = model::stopAlarm,
+                        onMedia = model::openMedia,
                     )
                 }
             }

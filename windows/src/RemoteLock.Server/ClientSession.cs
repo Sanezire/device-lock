@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, IAlarm? alarm, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, IAlarm? alarm, IMedia? media, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -110,7 +110,8 @@ public sealed class ClientSession(
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
          "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage",
-         "fileStart", "fileEnd", "fileCancel", "findStart", "findStop"];
+         "fileStart", "fileEnd", "fileCancel", "findStart", "findStop",
+         "mediaGet", "mediaControl", "mediaVolume"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -122,7 +123,8 @@ public sealed class ClientSession(
         }
 
         _lastSeq = m.Seq;
-        logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
+        // The media screen asks every couple of seconds; that would drown the log.
+        if (m.Command != "mediaGet") logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
         try
         {
             switch (m.Command)
@@ -269,6 +271,22 @@ public sealed class ClientSession(
                 case "findStop":
                     alarm?.Stop();
                     await SendAsync(new ResultMessage(m.Seq, true, null));
+                    break;
+                case "mediaGet":
+                case "mediaControl":
+                case "mediaVolume":
+                    if (media is null) { await SendAsync(new ResultMessage(m.Seq, false, "This laptop can't control media.")); break; }
+                    string? mediaError = null;
+                    var known = m.Command == "mediaGet" ? m.Body : null;
+                    if (m.Command == "mediaControl")
+                        mediaError = m.Body is { } act && MediaActions.All.Contains(act) ? await media.ControlAsync(act) : "Unknown media command.";
+                    else if (m.Command == "mediaVolume")
+                        mediaError = m.Body is null ? "Nothing to change."
+                            : media.SetVolume(JsonSerializer.Deserialize<MediaVolume>(m.Body, Protocol.Json) ?? new MediaVolume(null, null, null));
+                    if (mediaError is not null) await SendAsync(new ResultMessage(m.Seq, false, mediaError));
+                    // A moment for the player to react, so the phone sees the new state.
+                    if (m.Command == "mediaControl" && mediaError is null) await Task.Delay(300);
+                    await SendAsync(new MediaMessage(m.Seq, await media.ReadAsync(known)));
                     break;
                 case "controlStop":
                     calls?.StopControl(this);

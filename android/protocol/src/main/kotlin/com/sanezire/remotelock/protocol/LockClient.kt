@@ -108,6 +108,20 @@ data class ActivityEntry(
     }
 }
 
+/** What's playing on the laptop and its main volume. */
+data class MediaInfo(
+    val app: String?, val title: String?, val artist: String?, val playing: Boolean,
+    val canPrevious: Boolean, val canNext: Boolean, val volume: Int, val muted: Boolean, val coverId: String?,
+) {
+    companion object {
+        fun parse(o: org.json.JSONObject): MediaInfo {
+            fun text(name: String) = if (o.isNull(name)) null else o.optString(name).takeIf { it.isNotEmpty() }
+            return MediaInfo(text("app"), text("title"), text("artist"), o.optBoolean("playing"),
+                o.optBoolean("canPrevious"), o.optBoolean("canNext"), o.optInt("volume"), o.optBoolean("muted"), text("coverId"))
+        }
+    }
+}
+
 sealed interface Event {
     /** [hosts] are the laptop's current addresses (Wi-Fi and Tailscale), when it sends them. */
     data class Ready(
@@ -129,6 +143,8 @@ sealed interface Event {
     data class CallEnded(val reason: String) : Event
     /** The find alarm started or stopped; [since] is when it started (ISO time). */
     data class Alarm(val ringing: Boolean, val since: String?) : Event
+    /** [cover] is a JPEG, sent only when it changed. */
+    class Media(val seq: Long, val media: MediaInfo, val cover: ByteArray?) : Event
     data class FileAck(val id: String, val received: Long) : Event
     data class FileError(val id: String, val error: String) : Event
     /** The laptop refused this phone; retrying will not help. */
@@ -240,6 +256,11 @@ class LockClient(
             "activityAdded" -> onEvent(Event.ActivityAdded(ActivityEntry.parse(m.getJSONObject("entry"))))
             "photo" -> onEvent(Event.Photo(m.getLong("seq"), m.getString("id"), java.util.Base64.getDecoder().decode(m.getString("data"))))
             "alarm" -> onEvent(Event.Alarm(m.getBoolean("ringing"), if (m.isNull("since")) null else m.optString("since")))
+            "media" -> {
+                val o = m.getJSONObject("media")
+                val cover = if (o.isNull("cover")) null else runCatching { java.util.Base64.getDecoder().decode(o.getString("cover")) }.getOrNull()
+                onEvent(Event.Media(m.getLong("seq"), MediaInfo.parse(o), cover))
+            }
             "fileAck" -> onEvent(Event.FileAck(m.getString("id"), m.getLong("received")))
             "fileError" -> onEvent(Event.FileError(m.getString("id"), m.getString("error")))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))

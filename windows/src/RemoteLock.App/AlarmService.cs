@@ -194,6 +194,18 @@ internal static class SystemVolume
 
     public static void Loudest() => Restore(1f, false);
 
+    public static bool SetLevel(float level)
+    {
+        try { return Endpoint().SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), ref _context) == 0; }
+        catch (Exception e) { Log.Error("Couldn't change the volume", e); return false; }
+    }
+
+    public static bool SetMute(bool muted)
+    {
+        try { return Endpoint().SetMute(muted, ref _context) == 0; }
+        catch (Exception e) { Log.Error("Couldn't change the volume", e); return false; }
+    }
+
     public static void Restore(float level, bool muted)
     {
         try

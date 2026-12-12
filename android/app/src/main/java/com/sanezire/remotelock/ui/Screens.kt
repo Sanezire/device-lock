@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.border
@@ -396,4 +397,92 @@ private fun fileSize(bytes: Long): String = when {
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
     else -> "%.2f GB".format(bytes / 1024.0 / 1024 / 1024)
+}
+
+/** What's playing on the laptop, its play controls and its main volume. */
+@Composable
+fun MediaScreen(
+    state: UiState, onBack: () -> Unit, onControl: (String) -> Unit, onVolume: (Int) -> Unit,
+    onStep: (Int) -> Unit, onMute: (Boolean) -> Unit,
+) {
+    val media = state.media
+    val cover = state.mediaCover?.second
+    val image = remember(cover) { cover?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    val playing = media?.title != null
+    Box(Modifier.fillMaxSize().hudGrid()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column { PageTop(state, "Media and volume", onBack) }
+            Text("NOW PLAYING", fontFamily = Chakra, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
+            if (media == null) {
+                Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Red) }
+            } else if (!playing) {
+                Text("Nothing is playing on the laptop.", Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(18.dp),
+                    color = Muted, fontSize = 15.sp)
+            } else {
+                Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(84.dp).background(Color(0x1AFFFFFF))) {
+                        if (image != null) Image(image, contentDescription = "Cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        media.app?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                        Text(media.title ?: "", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = TextMain,
+                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        media.artist?.let { Text(it, color = Soft, fontSize = 14.sp, maxLines = 1) }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                MediaButton("⏮", "Previous", primary = false, big = false, enabled = media?.canPrevious == true) { onControl("previous") }
+                MediaButton(if (media?.playing == true) "❚❚" else "▶", if (media?.playing == true) "Pause" else "Play",
+                    primary = true, big = true, enabled = media != null) { onControl("toggle") }
+                MediaButton("⏭", "Next", primary = false, big = false, enabled = media?.canNext == true) { onControl("next") }
+            }
+            Text("LAPTOP VOLUME", fontFamily = Chakra, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
+            val volume = media?.volume ?: 0
+            val muted = media?.muted == true
+            var dragging by remember { mutableStateOf<Float?>(null) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(Cut).background(if (muted) Red else Raised)
+                        .clickable(enabled = media != null) { onMute(!muted) }.padding(horizontal = 14.dp)
+                        .semantics { contentDescription = if (muted) "Unmute the laptop" else "Mute the laptop" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (muted) "MUTED" else "MUTE", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp, color = Color.White) }
+                androidx.compose.material3.Slider(
+                    value = dragging ?: volume.toFloat(),
+                    onValueChange = { dragging = it },
+                    onValueChangeFinished = { dragging?.let { onVolume(it.toInt()) }; dragging = null },
+                    valueRange = 0f..100f,
+                    enabled = media != null,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = if (muted) Muted else Red, activeTrackColor = if (muted) Muted else Red,
+                        inactiveTrackColor = Color(0x1FFFFFFF),
+                    ),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Laptop volume" },
+                )
+                Text("${(dragging ?: volume.toFloat()).toInt()}", Modifier.width(40.dp), fontFamily = Chakra, fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp, color = if (muted) Muted else TextMain, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NoteButton("− 10", primary = false, enabled = media != null, modifier = Modifier.weight(1f)) { onStep(-10) }
+                NoteButton("+ 10", primary = false, enabled = media != null, modifier = Modifier.weight(1f)) { onStep(10) }
+            }
+            state.message?.let { Text(it, color = RedText, fontSize = 14.sp) }
+            Spacer(Modifier.weight(1f))
+            Text("Works while the laptop is locked too. Controls whatever shows in the Windows media controls: Spotify, YouTube in a browser, Media Player and others.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun MediaButton(symbol: String, label: String, primary: Boolean, big: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val size = if (big) 76.dp else 60.dp
+    Box(
+        Modifier.size(size).clip(Cut).background(if (!enabled) Raised.copy(alpha = 0.05f) else if (primary) Red else Raised)
+            .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(symbol, color = if (enabled) Color.White else Muted, fontSize = if (big) 24.sp else 18.sp) }
 }

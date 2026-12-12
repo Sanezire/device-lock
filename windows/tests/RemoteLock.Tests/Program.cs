@@ -132,9 +132,10 @@ var photos = new FakePhotos();
 var screenMessages = new FakeScreenMessages();
 var files = new FakeFiles();
 var alarm = new FakeAlarm();
+var media = new FakeMedia();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files, Alarm = alarm,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files, Alarm = alarm, Media = media,
 });
 var phone = new Phone(server);
 
@@ -554,6 +555,34 @@ await Test("find my laptop rings, tells every phone, and stops", async () =>
     Check(stopped.GetProperty("type").GetString() == "alarm" && !stopped.GetProperty("ringing").GetBoolean(), "stop pushed");
     await phone.Request(d, "findStop", 2, null);
     Check((await d.Receive()).GetProperty("ok").GetBoolean(), "stop accepted");
+    server.RemoveDevice(id);
+});
+
+await Test("media: now playing, play/pause, volume and mute", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    await phone.Request(d, "mediaGet", 1, null);
+    var got = (await d.Receive()).GetProperty("media");
+    Check(got.GetProperty("title").GetString() == "Midnight City" && got.GetProperty("cover").GetString() == "AAAA", "now playing");
+    await phone.Request(d, "mediaGet", 2, "c1");
+    Check(!(await d.Receive()).GetProperty("media").TryGetProperty("cover", out _), "known cover not resent");
+    await phone.Request(d, "mediaControl", 3, "toggle");
+    Check(!(await d.Receive()).GetProperty("media").GetProperty("playing").GetBoolean() && media.Actions[^1] == "toggle", "paused");
+    await phone.Request(d, "mediaVolume", 4, "{\"change\":10}");
+    Check((await d.Receive()).GetProperty("media").GetProperty("volume").GetInt32() == 50, "volume up");
+    await phone.Request(d, "mediaVolume", 5, "{\"level\":5,\"mute\":true}");
+    var after = (await d.Receive()).GetProperty("media");
+    Check(after.GetProperty("volume").GetInt32() == 5 && after.GetProperty("muted").GetBoolean(), "level and mute");
+    await phone.Request(d, "mediaControl", 6, "format c:");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "unknown action refused");
+    await d.Receive();
     server.RemoveDevice(id);
 });
 

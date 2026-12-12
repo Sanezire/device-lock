@@ -89,6 +89,10 @@ data class UiState(
     /** When the find alarm started ringing (ISO time), or null when it's quiet. */
     val alarmSince: String? = null,
     val alarmRinging: Boolean = false,
+    /** The media screen is open; [media] is null until the laptop answers. */
+    val showMedia: Boolean = false,
+    val media: com.sanezire.remotelock.protocol.MediaInfo? = null,
+    val mediaCover: Pair<String, ByteArray>? = null,
 )
 
 enum class FileState { Waiting, Sending, Sent, Failed }
@@ -308,6 +312,44 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     fun findLaptop() = request("findStart", null)
 
     fun stopAlarm() = request("findStop", null)
+
+    // ---- Media and volume ----
+
+    private var mediaJob: Job? = null
+
+    fun openMedia() {
+        mutable.update { it.copy(showMedia = true, message = null) }
+        mediaJob?.cancel()
+        // Kept up to date while the screen is open.
+        mediaJob = viewModelScope.launch {
+            while (mutable.value.showMedia) {
+                if (mutable.value.connection == Connection.Online) request("mediaGet", mutable.value.mediaCover?.first)
+                delay(2_000)
+            }
+        }
+    }
+
+    fun closeMedia() {
+        mediaJob?.cancel()
+        mutable.update { it.copy(showMedia = false, message = null) }
+    }
+
+    fun mediaControl(action: String) = request("mediaControl", action)
+
+    fun mediaVolume(level: Int? = null, change: Int? = null, mute: Boolean? = null) {
+        val body = JSONObject()
+        level?.let { body.put("level", it.coerceIn(0, 100)) }
+        change?.let { body.put("change", it) }
+        mute?.let { body.put("mute", it) }
+        // Show it straight away; the laptop's answer confirms it.
+        mutable.update { s ->
+            s.copy(media = s.media?.let { m ->
+                m.copy(volume = (level ?: (m.volume + (change ?: 0))).coerceIn(0, 100),
+                    muted = mute ?: if ((change ?: 0) > 0) false else m.muted)
+            })
+        }
+        request("mediaVolume", body.toString())
+    }
 
     // ---- Send files ----
 
@@ -754,6 +796,14 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         is Event.FileAck -> onFileAck(event)
+                        is Event.Media -> mutable.update { s ->
+                            val cover = when {
+                                event.media.coverId == null -> null
+                                event.cover != null -> event.media.coverId to event.cover
+                                else -> s.mediaCover?.takeIf { it.first == event.media.coverId }
+                            }
+                            s.copy(media = event.media, mediaCover = cover)
+                        }
                         is Event.Alarm -> mutable.update { it.copy(alarmRinging = event.ringing, alarmSince = event.since) }
                         is Event.FileError -> progress.update { if (it.id == event.id) it.copy(error = event.error) else it }
                         is Event.Settings -> mutable.update { it.copy(settings = event.settings) }

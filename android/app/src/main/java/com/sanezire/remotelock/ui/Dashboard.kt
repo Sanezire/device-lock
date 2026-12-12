@@ -55,7 +55,7 @@ import com.sanezire.remotelock.UiState
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
@@ -63,7 +63,7 @@ fun Dashboard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm, onMedia)
         }
     }
 }
@@ -116,7 +116,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -170,6 +170,7 @@ private fun Laptop(
     if (online) PowerRow(laptop.name, onPower)
     if (online) HudButton("SEND A MESSAGE", enabled = true, primary = false, onClick = onNote)
     if (online) HudButton("SEND FILES", enabled = true, primary = false, onClick = onFiles)
+    if (online) HudButton("MEDIA AND VOLUME", enabled = true, primary = false, onClick = onMedia)
     if (online) HudButton("ACTIVITY", enabled = true, primary = false, onClick = onActivity)
     if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
     if (state.connection != Connection.Rejected) HudButton("ALERTS", enabled = true, primary = false, onClick = onAlerts)
