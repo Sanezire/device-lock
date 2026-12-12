@@ -170,9 +170,7 @@ private fun Laptop(
 
     // Top bar: which laptop, and the connection at a glance.
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(20.dp, 22.dp).clip(Hexagon).background(Red), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(15.dp, 17.dp).clip(Hexagon).background(Void))
-        }
+        Canvas(Modifier.size(20.dp, 22.dp)) { drawEmblem(Red, TextMain, outer = 14f, inner = 0f) }
         Column(Modifier.weight(1f)) {
             Text(laptop.name.uppercase(), fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp,
                 color = TextMain, maxLines = 1)
@@ -251,9 +249,9 @@ private fun StatusPanel(look: Look, action: @Composable () -> Unit) {
             .border(1.dp, if (look.alarming) Red.copy(alpha = 0.45f) else Color(0x14FFFFFF), Cut),
     ) {
         // The emblem as a watermark, cut off by the right edge.
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 54.dp, y = (-14).dp).size(200.dp, 212.dp)
-            .alpha(if (look.alarming) glow else 0.08f).clip(Hexagon).background(if (look.alarming) Red else TextMain)) {
-            Box(Modifier.align(Alignment.Center).size(170.dp, 182.dp).clip(Hexagon).background(Color(0xFF0B0B0D).copy(alpha = 0.9f)))
+        Canvas(Modifier.align(Alignment.TopEnd).offset(x = 54.dp, y = (-14).dp).size(200.dp, 212.dp)
+            .alpha(if (look.alarming) glow + 0.1f else 0.1f)) {
+            drawEmblem(if (look.alarming) Red else TextMain, TextMain, outer = 6f, inner = 2f)
         }
         if (look.alarming) HazardStripe(Red.copy(alpha = 0.85f), Modifier.align(Alignment.TopStart).fillMaxWidth())
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -473,4 +471,23 @@ private fun AlarmBar(since: String?, onStop: () -> Unit) {
         }
     }
     HudButton("STOP ALARM", enabled = true, primary = true, onClick = onStop)
+}
+
+/** The Iraac's Lock emblem: hexagon, thin inner hexagon, and the I. Same shapes as the laptop's logo. */
+private fun DrawScope.drawEmblem(ring: Color, glyph: Color, outer: Float, inner: Float) {
+    // Drawn in the logo's own units (170 x 178, offset by -10, -6), scaled to fit.
+    val scale = minOf(size.width / 170f, size.height / 178f)
+    val left = (size.width - 170f * scale) / 2f
+    val top = (size.height - 178f * scale) / 2f
+    fun at(x: Float, y: Float) = Offset(left + (x + 10f) * scale, top + (y + 6f) * scale)
+    fun shape(vararg pts: Float) = Path().apply {
+        at(pts[0], pts[1]).let { moveTo(it.x, it.y) }
+        var i = 2
+        while (i < pts.size) { at(pts[i], pts[i + 1]).let { lineTo(it.x, it.y) }; i += 2 }
+        close()
+    }
+    drawPath(shape(75f, 4f, 144f, 44f, 144f, 122f, 75f, 162f, 6f, 122f, 6f, 44f), ring, style = Stroke(outer * scale, join = StrokeJoin.Miter))
+    if (inner > 0f) drawPath(shape(75f, 30f, 122f, 57f, 122f, 109f, 75f, 136f, 28f, 109f, 28f, 57f), ring.copy(alpha = ring.alpha * 0.5f),
+        style = Stroke(inner * scale, join = StrokeJoin.Miter))
+    drawPath(shape(48f, 42f, 102f, 42f, 96f, 54f, 82f, 54f, 82f, 112f, 96f, 112f, 102f, 124f, 48f, 124f, 54f, 112f, 68f, 112f, 68f, 54f, 54f, 54f), glyph)
 }
