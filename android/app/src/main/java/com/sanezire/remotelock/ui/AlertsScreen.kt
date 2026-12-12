@@ -40,6 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sanezire.remotelock.AlertPrefs
+import com.sanezire.remotelock.AlertService
+import androidx.compose.runtime.collectAsState
+import androidx.core.app.NotificationManagerCompat
 import com.sanezire.remotelock.UiState
 
 /** Which alerts this phone gets, and the background connection they need. */
@@ -72,6 +75,18 @@ fun AlertsScreen(state: UiState, onBack: () -> Unit, onChange: (key: String, on:
 
             Heading("BACKGROUND")
             Toggle("Stay connected in the background", null, current.getValue("background")) { change("background", it) }
+            val status by AlertService.state.collectAsState()
+            Text("Status: $status", Modifier.padding(top = 8.dp), color = if (status.startsWith("Watching")) Soft else RedText, fontSize = 13.sp)
+            val notificationsOn = remember(version) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+            if (!notificationsOn) {
+                Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(Cut).background(Red.copy(alpha = 0.18f)).padding(14.dp)) {
+                    Text("Notifications are blocked for Iraac's Lock", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Alerts and the background connection's notification can't show until you allow them.",
+                        Modifier.padding(top = 4.dp), color = Soft, fontSize = 13.sp, lineHeight = 18.sp)
+                    Text("ALLOW NOTIFICATIONS ›", Modifier.padding(top = 10.dp).clickable { openNotificationSettings(context); version++ },
+                        fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = RedText)
+                }
+            }
 
             Heading("TELL ME WHEN")
             Toggle("Wrong password", "On the third wrong try of a lock, with the photo if one was taken", current.getValue(AlertPrefs.WRONG)) { change(AlertPrefs.WRONG, it) }
@@ -124,6 +139,11 @@ private fun Choice(text: String, active: Boolean, onClick: () -> Unit) {
 
 private fun isIgnoringBattery(context: Context) =
     context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
 
 private fun openBatterySettings(context: Context) {
     val attempts = listOf(
