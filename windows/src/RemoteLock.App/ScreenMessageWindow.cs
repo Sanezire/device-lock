@@ -144,8 +144,8 @@ public sealed class ScreenMessageWindow : Window
             RenderTransform = new TranslateTransform(10, 6),
             Children =
             {
-                new Path { Data = Geometry.Parse("M75,4 L144,44 L144,122 L75,162 L6,122 L6,44 Z"), Stroke = (Brush)Application.Current.FindResource("Red"), StrokeThickness = 12 },
-                new Path { Data = Geometry.Parse("M48,42 H102 L96,54 H82 V112 H96 L102,124 H48 L54,112 H68 V54 H54 Z"), Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7)) },
+                new System.Windows.Shapes.Path { Data = Geometry.Parse("M75,4 L144,44 L144,122 L75,162 L6,122 L6,44 Z"), Stroke = (Brush)Application.Current.FindResource("Red"), StrokeThickness = 12 },
+                new System.Windows.Shapes.Path { Data = Geometry.Parse("M48,42 H102 L96,54 H82 V112 H96 L102,124 H48 L54,112 H68 V54 H54 Z"), Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7)) },
             },
         },
     };
