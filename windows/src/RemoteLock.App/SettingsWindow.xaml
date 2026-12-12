@@ -152,6 +152,15 @@
                 </Border>
                 <Border Style="{StaticResource RowLine}">
                     <DockPanel Style="{StaticResource Row}">
+                        <CheckBox x:Name="PhotoSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Photo after 3 wrong passwords" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Photo after 3 wrong passwords" />
+                            <TextBlock Text="One webcam photo per lock, shown only on your phone, kept 10 days. The lock screen says so." Style="{StaticResource Note}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
                         <StackPanel x:Name="CornerChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Live view indicator" />

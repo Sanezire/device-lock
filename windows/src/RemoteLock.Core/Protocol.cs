@@ -68,3 +68,4 @@ public sealed record ErrorMessage(string Code, string Message, string Type = "er
 public sealed record PongMessage(string Type = "pong");
 public sealed record SettingsMessage(long Seq, LaptopSettings Settings, string Type = "settings");
 public sealed record ActivityMessage(long Seq, IReadOnlyList<ActivityEntry> Entries, string Type = "activity");
+public sealed record PhotoMessage(long Seq, string Id, string Data, string Type = "photo");

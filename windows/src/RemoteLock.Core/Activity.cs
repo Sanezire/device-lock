@@ -2,7 +2,8 @@ namespace RemoteLock.Core;
 
 /// <param name="Kind">locked, unlocked, failed, call or alert: decides the marker the phone draws.</param>
 /// <param name="Count">How many times it happened in a row (wrong passwords are grouped).</param>
-public sealed record ActivityEntry(long Id, DateTimeOffset At, string Kind, string Text, string? Detail, int Count = 1);
+/// <param name="Photo">Id of the webcam photo taken for it (wrong passwords, when that setting is on).</param>
+public sealed record ActivityEntry(long Id, DateTimeOffset At, string Kind, string Text, string? Detail, int Count = 1, string? Photo = null);
 
 public static class ActivityKinds
 {
@@ -34,6 +35,46 @@ public static class ActivityLog
             store.AddActivity(new ActivityEntry(0, now, kind, text, detail));
         }
         catch (Exception) { /* history is best-effort and never blocks locking */ }
+    }
+}
+
+/// <summary>
+/// The optional photo on a wrong password: kept encrypted on the laptop for 10 days, read by the paired phone only.
+/// </summary>
+public interface IPhotoStore
+{
+    /// <returns>The JPEG, or null if it's gone or the id isn't valid.</returns>
+    byte[]? Read(string id);
+    void Delete(string id);
+}
+
+public static class Photos
+{
+    public const int WrongTriesBeforePhoto = 3;
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(10);
+
+    /// <summary>Ids are 32 lowercase hex characters, so they can never name another file.</summary>
+    public static bool IsValidId(string? id) =>
+        id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    public static bool Enabled(IStore store) => store.GetSetting(SettingKeys.PhotoOnFailure) == "on";
+
+    /// <summary>Puts a photo on the latest wrong-password entry.</summary>
+    public static void Attach(IStore store, string id)
+    {
+        try
+        {
+            var latest = store.ListActivity(20).FirstOrDefault(e => e.Kind == ActivityKinds.Failed);
+            if (latest is not null && latest.Photo is null) store.UpdateActivity(latest with { Photo = id });
+        }
+        catch (Exception) { /* best-effort */ }
+    }
+
+    /// <summary>Takes a deleted photo off its entry.</summary>
+    public static void Detach(IStore store, string id)
+    {
+        foreach (var entry in store.ListActivity(ActivityLog.Keep).Where(e => e.Photo == id))
+            store.UpdateActivity(entry with { Photo = null });
     }
 }
 

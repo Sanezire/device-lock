@@ -89,6 +89,12 @@
                                 <TextBlock Text="and sign in to Windows." VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
+                        <StackPanel x:Name="PhotoNotice" Orientation="Horizontal" Margin="0,14,0,0" Visibility="Collapsed">
+                            <Path Data="M3,6 H7 L9,3 H15 L17,6 H21 V18 H3 Z M12,8 A3.5,3.5 0 1 0 12.01,8 Z" Stroke="{StaticResource Soft}" StrokeThickness="1.6"
+                                  Width="16" Height="13" Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBlock Text="Wrong password attempts are photographed." Margin="8,0,0,0" FontFamily="{StaticResource Body}" FontSize="13"
+                                       Foreground="{StaticResource Soft}" VerticalAlignment="Center" />
+                        </StackPanel>
                         <TextBlock x:Name="TestNotice" Margin="0,16,0,0" Visibility="Collapsed" Foreground="{StaticResource Soft}" />
                     </StackPanel>
                 </StackPanel>

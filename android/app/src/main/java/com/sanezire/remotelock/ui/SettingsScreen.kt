@@ -132,6 +132,9 @@ private fun Settings(s: LaptopSettings, onChange: (JSONObject) -> Unit, onRemove
     s.startWithWindows?.let { on -> SwitchSetting("Start with Windows", on) { onChange(JSONObject().put("startWithWindows", it)) } }
     SwitchSetting("Live view from the phone", s.call) { onChange(JSONObject().put("call", it)) }
     SwitchSetting("Remote control from screen view", s.control) { onChange(JSONObject().put("control", it)) }
+    SwitchSetting("Photo after 3 wrong passwords", s.photo) { onChange(JSONObject().put("photo", it)) }
+    Text("One webcam photo per lock, shown only in your Activity and kept 10 days. The lock screen says so while it's on.",
+        Modifier.padding(bottom = 10.dp), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Text("Live view indicator corner", color = TextMain, fontSize = 16.sp)
         Text("The chip the laptop shows while you watch or control. It can't be hidden.", color = Muted, fontSize = 13.sp)

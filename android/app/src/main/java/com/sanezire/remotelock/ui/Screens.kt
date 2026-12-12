@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +91,7 @@ private fun dayLabel(day: LocalDate): String {
 
 /** The laptop's history: locks, unlocks, wrong passwords and live view, newest first. */
 @Composable
-fun ActivityScreen(state: UiState, onBack: () -> Unit) {
+fun ActivityScreen(state: UiState, onBack: () -> Unit, onPhoto: (ActivityEntry) -> Unit) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp)) {
             PageTop(state, "Activity", onBack)
@@ -102,7 +105,7 @@ fun ActivityScreen(state: UiState, onBack: () -> Unit) {
                     LazyColumn(Modifier.weight(1f)) {
                         byDay.forEach { (day, rows) ->
                             item(key = "day-$day") { DayHeading(day?.let(::dayLabel) ?: "EARLIER") }
-                            items(rows, key = { it.id }) { ActivityRow(it) }
+                            items(rows, key = { it.id }) { ActivityRow(it, state.photos[it.photo], onPhoto) }
                         }
                         item { Text("The laptop keeps the last 500 events.", Modifier.padding(vertical = 16.dp), color = Muted, fontSize = 13.sp) }
                     }
@@ -122,11 +125,12 @@ private fun DayHeading(label: String) {
 }
 
 @Composable
-private fun ActivityRow(entry: ActivityEntry) {
+private fun ActivityRow(entry: ActivityEntry, photo: ByteArray?, onPhoto: (ActivityEntry) -> Unit) {
     val alarming = entry.kind == "failed" || entry.kind == "alert"
     val title = if (entry.count > 1) "${entry.text}, ${entry.count} tries" else entry.text
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).background(if (alarming) Red.copy(alpha = 0.12f) else Color.Transparent)
+            .then(if (entry.photo != null) Modifier.clickable { onPhoto(entry) } else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -139,7 +143,15 @@ private fun ActivityRow(entry: ActivityEntry) {
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(title, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = TextMain)
-            entry.detail?.let { Text(it, Modifier.padding(top = 2.dp), color = Muted, fontSize = 13.sp) }
+            val detail = listOfNotNull(entry.detail, if (entry.photo != null) "photo taken" else null).joinToString(" · ")
+            if (detail.isNotEmpty()) Text(detail, Modifier.padding(top = 2.dp), color = Muted, fontSize = 13.sp)
+        }
+        if (entry.photo != null) {
+            val image = remember(photo) { photo?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+            Box(Modifier.padding(end = 10.dp).size(52.dp).clip(Cut).background(Raised).border(1.dp, Red.copy(alpha = 0.6f), Cut)
+                .semantics { contentDescription = "Photo from the wrong password" }) {
+                image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
         }
         Text(localTime(entry.at)?.format(Clock) ?: "", color = Muted, fontSize = 13.sp)
     }
@@ -206,5 +218,50 @@ private fun NoteButton(label: String, primary: Boolean, enabled: Boolean, modifi
     ) {
         Text(label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.5.sp,
             color = if (enabled) Color.White else Muted)
+    }
+}
+
+/** One wrong-password photo, full size, with save and delete. */
+@Composable
+fun PhotoScreen(state: UiState, onBack: () -> Unit, onSave: (String) -> Unit, onDelete: (String) -> Unit) {
+    val entry = state.viewingPhoto ?: return
+    val id = entry.photo ?: return
+    val bytes = state.photos[id]
+    val image = remember(bytes) { bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    val at = localTime(entry.at)
+    var confirming by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().hudGrid()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TextButton(onClick = onBack) {
+                Text("‹ BACK", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.5.sp, color = TextMain)
+            }
+            Text("WRONG PASSWORD", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 3.sp, color = Red)
+            Text(at?.let { (dayLabel(it.toLocalDate()).lowercase().replaceFirstChar { c -> c.uppercase() }) + ", " + it.format(Clock) } ?: "",
+                fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = TextMain)
+            Box(Modifier.fillMaxWidth().weight(1f).clip(Cut).background(Color(0xFF15161A)), contentAlignment = Alignment.Center) {
+                if (image != null) Image(image, "Photo taken on the wrong password", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else Loading("LOADING PHOTO")
+            }
+            val until = at?.plusDays(10)?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+            Text("Kept encrypted on the laptop${if (until != null) " until $until" else ""}, then deleted. It's never uploaded anywhere.",
+                color = Soft, fontSize = 14.sp, lineHeight = 20.sp)
+            state.message?.let { Text(it, color = RedText, fontSize = 14.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NoteButton("SAVE TO PHONE", primary = false, enabled = bytes != null, modifier = Modifier.weight(1f)) { onSave(id) }
+                NoteButton("DELETE", primary = true, enabled = true, modifier = Modifier.weight(1f)) { confirming = true }
+            }
+        }
+    }
+    if (confirming) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirming = false },
+            shape = Cut,
+            containerColor = Panel,
+            title = { Text("Delete this photo?", fontFamily = Chakra, fontWeight = FontWeight.Bold) },
+            text = { Text("It's deleted from the laptop. A copy you saved to the phone stays.", color = Soft) },
+            confirmButton = { TextButton(onClick = { confirming = false; onDelete(id) }) { Text("DELETE", color = RedText, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
+        )
     }
 }

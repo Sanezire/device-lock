@@ -15,6 +15,9 @@ public partial class LockWindow : Window
     private readonly int _testSeconds;
     private DateTime? _testEnds;
     private bool _checking;
+    private readonly bool _photo;
+    private int _wrongTries;
+    private bool _photoTaken;
 
     /// <param name="passwords">Null for secondary monitors, which only show the clock and message.</param>
     public LockWindow(LockAppearance appearance, PasswordService? passwords, int testSeconds = 0)
@@ -30,6 +33,8 @@ public partial class LockWindow : Window
         PhoneState.Visibility = phones > 0 ? Visibility.Visible : Visibility.Collapsed;
         Spaced.SetText(Phones, phones == 1 ? "1 PHONE PAIRED" : $"{phones} PHONES PAIRED");
         Apply(appearance);
+        _photo = appearance.Photo && passwords is not null;
+        PhotoNotice.Visibility = _photo ? Visibility.Visible : Visibility.Collapsed;
         if (passwords is null) { Entry.Visibility = Visibility.Collapsed; Emblem.Visibility = Visibility.Collapsed; }
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
@@ -154,6 +159,16 @@ public partial class LockWindow : Window
         if (ok) { Unlocked?.Invoke(); return; }
         _throttle.RecordFailure();
         ActivityLog.Record(_passwords.Store, ActivityKinds.Failed, "Wrong password", "On the lock screen");
+        // One photo per lock, on the third wrong try, so a typo or two doesn't photograph the owner.
+        if (_photo && !_photoTaken && ++_wrongTries >= Photos.WrongTriesBeforePhoto)
+        {
+            _photoTaken = true;
+            var store = _passwords.Store;
+            _ = Task.Run(async () =>
+            {
+                if (await PhotoStore.CaptureAsync() is { } jpeg) Photos.Attach(store, new PhotoStore().Save(jpeg));
+            });
+        }
         Feedback.Text = "That password is not right.";
         FocusPassword();
     }

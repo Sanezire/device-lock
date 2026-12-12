@@ -92,6 +92,7 @@ await Test("auto-lock: idle threshold and once-a-day time", () => Sync(() =>
     Check(settings.Apply(new SettingsChange { IndicatorCorner = "middle" }) is not null, "bad corner accepted");
     Check(settings.Apply(new SettingsChange { IndicatorCorner = "bottom-left", Control = false }) is null &&
           settings.Read() is { IndicatorCorner: "bottom-left", Control: false }, "corner and control");
+    Check(settings.Read().Photo == false && settings.Apply(new SettingsChange { Photo = true }) is null && settings.Read().Photo, "photo setting");
     Check(settings.Apply(new SettingsChange { AutoLockMinutes = 15, AutoLockAt = "" }) is null && settings.Read() is { AutoLockMinutes: 15, AutoLockAt: null }, "apply");
 }));
 
@@ -127,9 +128,10 @@ var store = new MemoryStore();
 var locks = new SimulatedLockController(locked: true);
 var calls = new FakeCalls();
 var power = new FakePower();
+var photos = new FakePhotos();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos,
 });
 var phone = new Phone(server);
 
@@ -354,6 +356,35 @@ await Test("power commands are signed and checked", async () =>
     await d.Send(new { type = "command", command = "power", seq = 3, body = "shutdown",
         signature = phone.Sign(Protocol.RequestPayload(d.Nonce, 3, "power", "sleep")) });
     Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && power.Requested.Count == 1, "tampered power command");
+    server.RemoveDevice(id);
+});
+
+await Test("wrong-password photos: fetched by the paired phone, deleted, ids checked", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    const string photo = "00112233445566778899aabbccddeeff";
+    photos.Files[photo] = [0xFF, 0xD8, 0xFF, 0xD9];
+    ActivityLog.Record(store, ActivityKinds.Failed, "Wrong password", "On the lock screen");
+    Photos.Attach(store, photo);
+    Check(store.ListActivity(1)[0].Photo == photo, "attached");
+
+    await phone.Request(d, "getPhoto", 1, photo);
+    var got = await d.Receive();
+    Check(got.GetProperty("type").GetString() == "photo" && Convert.FromBase64String(got.GetProperty("data").GetString()!).Length == 4, "fetched");
+    await phone.Request(d, "getPhoto", 2, "../../remotelock.db");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "path accepted");
+
+    await phone.Request(d, "deletePhoto", 3, photo);
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "delete ok");
+    var list = await d.Receive();
+    Check(list.GetProperty("type").GetString() == "activity" && !photos.Files.ContainsKey(photo) && store.ListActivity(1)[0].Photo is null, "deleted");
     server.RemoveDevice(id);
 });
 

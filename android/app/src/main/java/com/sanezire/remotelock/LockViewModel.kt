@@ -65,6 +65,10 @@ data class UiState(
     val activity: List<ActivityEntry>? = null,
     /** The lock screen message screen is open. */
     val showNote: Boolean = false,
+    /** Wrong-password photos fetched so far, by id (JPEG bytes). */
+    val photos: Map<String, ByteArray> = emptyMap(),
+    /** The photo being looked at, with its activity entry. */
+    val viewingPhoto: ActivityEntry? = null,
     /** Non-null while the call screen is open. */
     val call: CallState? = null,
 )
@@ -225,7 +229,38 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshActivity() = request("getActivity", null)
 
-    fun closeActivity() = mutable.update { it.copy(showActivity = false, activity = null, message = null) }
+    fun closeActivity() = mutable.update { it.copy(showActivity = false, activity = null, message = null, viewingPhoto = null, photos = emptyMap()) }
+
+    fun viewPhoto(entry: ActivityEntry?) = mutable.update { it.copy(viewingPhoto = entry, message = null) }
+
+    fun deletePhoto(id: String) {
+        request("deletePhoto", id)
+        mutable.update { it.copy(viewingPhoto = null, photos = it.photos - id) }
+    }
+
+    /** Saves a photo to the phone's Pictures, in an "Iraac's Lock" album. */
+    fun savePhoto(id: String) {
+        val jpeg = mutable.value.photos[id] ?: return
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            showMessage("Saving photos needs Android 10 or later.")
+            return
+        }
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = getApplication<Application>().contentResolver
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "iraacs-lock-$id.jpg")
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Iraac's Lock")
+                    }
+                    val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("no uri")
+                    resolver.openOutputStream(uri)!!.use { it.write(jpeg) }
+                }.isSuccess
+            }
+            showMessage(if (ok) "Saved to Pictures › Iraac's Lock." else "Couldn't save the photo.")
+        }
+    }
 
     fun openNote() {
         mutable.update { it.copy(showNote = true, message = null) }
@@ -467,7 +502,13 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             if (mutable.value.showActivity) refreshActivity()
                             QuickLink.remember(getApplication(), event.status)
                         }
-                        is Event.Activity -> mutable.update { it.copy(activity = event.entries) }
+                        is Event.Activity -> {
+                            mutable.update { it.copy(activity = event.entries) }
+                            // Fetch the photos for the rows that have one (at most a handful: they're kept 10 days).
+                            event.entries.mapNotNull { it.photo }.filter { it !in mutable.value.photos }.take(12)
+                                .forEach { request("getPhoto", it) }
+                        }
+                        is Event.Photo -> mutable.update { it.copy(photos = it.photos + (event.id to event.jpeg)) }
                         is Event.Result -> {
                             mutable.update { it.copy(busy = false, message = event.error) }
                             onCallEvent(event)

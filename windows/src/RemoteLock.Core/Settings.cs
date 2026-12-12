@@ -21,7 +21,7 @@ public sealed record LaptopSettings(
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
     bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null,
     string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null,
-    bool Control = true, string IndicatorCorner = "top-right");
+    bool Control = true, string IndicatorCorner = "top-right", bool Photo = false);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -39,6 +39,8 @@ public sealed record SettingsChange
     public bool? Call { get; init; }
     /// <summary>Remote control of the mouse and keyboard from the phone's screen view.</summary>
     public bool? Control { get; init; }
+    /// <summary>A webcam photo on the third wrong password of a lock.</summary>
+    public bool? Photo { get; init; }
     /// <summary>Where the "being viewed / controlled" chip sits on the laptop's screen.</summary>
     public string? IndicatorCorner { get; init; }
     /// <summary>0 turns idle locking off.</summary>
@@ -82,7 +84,8 @@ public sealed partial class StoreSettingsService(
         Core.PhoneMessage.Read(store),
         Core.PhoneMessage.Since(store),
         store.GetSetting(SettingKeys.ControlEnabled) != "off",
-        SettingDefaults.Corner(store));
+        SettingDefaults.Corner(store),
+        Photos.Enabled(store));
 
     public string? Apply(SettingsChange change)
     {
@@ -119,6 +122,7 @@ public sealed partial class StoreSettingsService(
             if (!SettingDefaults.Corners.Contains(corner)) return "Choose a corner of the screen.";
             store.SetSetting(SettingKeys.IndicatorCorner, corner == SettingDefaults.Corners[0] ? null : corner);
         }
+        if (change.Photo is { } photo) store.SetSetting(SettingKeys.PhotoOnFailure, photo ? "on" : null);
         if (change.Control is { } control) store.SetSetting(SettingKeys.ControlEnabled, control ? null : "off");
         if (change.Call is { } call) store.SetSetting(SettingKeys.CallEnabled, call ? null : "off");
         if (change.ClearPicture == true) store.SetSetting(SettingKeys.BackgroundImage, null);

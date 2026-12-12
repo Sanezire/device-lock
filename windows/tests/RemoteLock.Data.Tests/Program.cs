@@ -23,4 +23,8 @@ ActivityLog.Record(reopened, ActivityKinds.Failed, "Wrong password");
 ActivityLog.Record(reopened, ActivityKinds.Failed, "Wrong password");
 var log = new SqliteStore(path).ListActivity(1000);
 Check(log.Count == ActivityLog.Keep && log[0] is { Kind: "failed", Count: 2 } && log[1].Text == $"Locked {ActivityLog.Keep + 4}", "activity");
+Photos.Attach(reopened, "0123456789abcdef0123456789abcdef");
+Check(new SqliteStore(path).ListActivity(1)[0].Photo == "0123456789abcdef0123456789abcdef", "photo kept");
+Photos.Detach(reopened, "0123456789abcdef0123456789abcdef");
+Check(new SqliteStore(path).ListActivity(1)[0].Photo is null, "photo removed");
 Console.WriteLine("SQLite store tests passed.");

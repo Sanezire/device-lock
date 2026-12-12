@@ -59,6 +59,7 @@ public partial class SettingsWindow : Window
         OutroSwitch.IsChecked = look.Outro;
         CallSwitch.IsChecked = _store.GetSetting(SettingKeys.CallEnabled) != "off";
         ControlSwitch.IsChecked = _store.GetSetting(SettingKeys.ControlEnabled) != "off";
+        PhotoSwitch.IsChecked = Photos.Enabled(_store);
         BuildCornerChoices();
         SoundSwitch.IsChecked = look.Sound;
         if (_host is not null) RunAtSignIn.IsChecked = Startup.IsEnabled;
@@ -224,6 +225,7 @@ public partial class SettingsWindow : Window
         _store.SetSetting(SettingKeys.OutroEnabled, OutroSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.CallEnabled, CallSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.ControlEnabled, ControlSwitch.IsChecked == true ? null : "off");
+        _store.SetSetting(SettingKeys.PhotoOnFailure, PhotoSwitch.IsChecked == true ? "on" : null);
     }
 
     private static readonly (string Value, string Label, string Name)[] CornerLabels =

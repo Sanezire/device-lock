@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -100,7 +100,7 @@ public sealed class ClientSession(
 
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
-         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power"];
+         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -184,6 +184,20 @@ public sealed class ClientSession(
                         : power.Request(action, Device.Name);
                     if (powerError is null) ActivityLog.Record(store, ActivityKinds.Alert, PowerActions.Activity(m.Body!), Device.Name);
                     await SendAsync(new ResultMessage(m.Seq, powerError is null, powerError));
+                    break;
+                case "getPhoto":
+                    if (photos is not null && Photos.IsValidId(m.Body) && photos.Read(m.Body!) is { } jpeg)
+                        await SendAsync(new PhotoMessage(m.Seq, m.Body!, Convert.ToBase64String(jpeg)));
+                    else await SendAsync(new ResultMessage(m.Seq, false, "That photo has been deleted."));
+                    break;
+                case "deletePhoto":
+                    if (photos is not null && Photos.IsValidId(m.Body))
+                    {
+                        photos.Delete(m.Body!);
+                        Photos.Detach(store, m.Body!);
+                    }
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    await SendAsync(new ActivityMessage(m.Seq, store.ListActivity(ActivityLog.Keep)));
                     break;
                 case "controlStop":
                     calls?.StopControl(this);

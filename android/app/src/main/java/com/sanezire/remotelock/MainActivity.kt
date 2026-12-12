@@ -22,6 +22,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.sanezire.remotelock.ui.ActivityScreen
 import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.NoteScreen
+import com.sanezire.remotelock.ui.PhotoScreen
 import com.sanezire.remotelock.ui.Dashboard
 import com.sanezire.remotelock.ui.RemoteLockTheme
 import com.sanezire.remotelock.ui.SettingsScreen
@@ -67,9 +68,12 @@ class MainActivity : FragmentActivity() {
                         onStopControl = model::stopControl,
                         onInput = model::sendInput,
                     )
+                } else if (state.showActivity && state.laptop != null && state.viewingPhoto != null) {
+                    BackHandler(onBack = { model.viewPhoto(null) })
+                    PhotoScreen(state = state, onBack = { model.viewPhoto(null) }, onSave = model::savePhoto, onDelete = model::deletePhoto)
                 } else if (state.showActivity && state.laptop != null) {
                     BackHandler(onBack = model::closeActivity)
-                    ActivityScreen(state = state, onBack = model::closeActivity)
+                    ActivityScreen(state = state, onBack = model::closeActivity, onPhoto = model::viewPhoto)
                 } else if (state.showNote && state.laptop != null) {
                     BackHandler(onBack = model::closeNote)
                     NoteScreen(state = state, onBack = model::closeNote, onShow = model::showNoteOnLaptop, onClear = model::clearNote)

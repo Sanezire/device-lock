@@ -25,28 +25,30 @@ public sealed class SqliteStore : IStore
                 id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL,
                 text TEXT NOT NULL, detail TEXT, count INTEGER NOT NULL DEFAULT 1)
             """);
+        try { Execute("ALTER TABLE activity ADD COLUMN photo TEXT"); }
+        catch (SqliteException) { /* already there */ }
     }
 
     public void AddActivity(ActivityEntry e)
     {
-        Execute("INSERT INTO activity (at, kind, text, detail, count) VALUES ($p0, $p1, $p2, $p3, $p4)",
-            Text(e.At), e.Kind, e.Text, e.Detail, e.Count);
+        Execute("INSERT INTO activity (at, kind, text, detail, count, photo) VALUES ($p0, $p1, $p2, $p3, $p4, $p5)",
+            Text(e.At), e.Kind, e.Text, e.Detail, e.Count, e.Photo);
         Execute("DELETE FROM activity WHERE id <= (SELECT MAX(id) FROM activity) - $p0", ActivityLog.Keep);
     }
 
     public void UpdateActivity(ActivityEntry e) =>
-        Execute("UPDATE activity SET at = $p1, text = $p2, detail = $p3, count = $p4 WHERE id = $p0",
-            e.Id, Text(e.At), e.Text, e.Detail, e.Count);
+        Execute("UPDATE activity SET at = $p1, text = $p2, detail = $p3, count = $p4, photo = $p5 WHERE id = $p0",
+            e.Id, Text(e.At), e.Text, e.Detail, e.Count, e.Photo);
 
     public IReadOnlyList<ActivityEntry> ListActivity(int limit)
     {
         using var db = Open();
-        using var command = Command(db, "SELECT id, at, kind, text, detail, count FROM activity ORDER BY id DESC LIMIT $p0", limit);
+        using var command = Command(db, "SELECT id, at, kind, text, detail, count, photo FROM activity ORDER BY id DESC LIMIT $p0", limit);
         using var r = command.ExecuteReader();
         var list = new List<ActivityEntry>();
         while (r.Read())
             list.Add(new(r.GetInt64(0), Time(r.GetString(1)), r.GetString(2), r.GetString(3),
-                r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5)));
+                r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5), r.IsDBNull(6) ? null : r.GetString(6)));
         return list;
     }
 

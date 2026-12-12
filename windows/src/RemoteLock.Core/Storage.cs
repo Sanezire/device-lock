@@ -34,6 +34,7 @@ public static class SettingKeys
     public const string OutroEnabled = "outro.enabled";
     public const string CallEnabled = "call.enabled";
     public const string ControlEnabled = "control.enabled";
+    public const string PhotoOnFailure = "photo.enabled";   // "on" takes a webcam photo on the 3rd wrong password; absent = off
     public const string IndicatorCorner = "indicator.corner";   // top-right (default), top-left, bottom-right, bottom-left
     public const string AutoLockIdle = "autolock.idle";   // minutes, absent = off
     public const string PhoneMessage = "lock.phone-message";       // shown on the lock screen until cleared or unlocked

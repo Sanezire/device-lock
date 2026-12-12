@@ -61,6 +61,8 @@ data class LaptopSettings(
     val control: Boolean = true,
     /** Where the laptop shows its live view indicator. */
     val indicatorCorner: String = "top-right",
+    /** A webcam photo on the third wrong password of a lock. */
+    val photo: Boolean = false,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -82,17 +84,23 @@ data class LaptopSettings(
                 if (o.has("phoneMessageAt") && !o.isNull("phoneMessageAt")) o.getString("phoneMessageAt") else null,
                 o.optBoolean("control", true),
                 o.optString("indicatorCorner", "top-right"),
+                o.optBoolean("photo", false),
             )
         }
     }
 }
 
 /** One line of the laptop's history. [kind] is locked, unlocked, failed, call or alert. */
-data class ActivityEntry(val id: Long, val at: String, val kind: String, val text: String, val detail: String?, val count: Int) {
+data class ActivityEntry(
+    val id: Long, val at: String, val kind: String, val text: String, val detail: String?, val count: Int,
+    /** Id of a wrong-password photo kept on the laptop, if one was taken. */
+    val photo: String? = null,
+) {
     companion object {
         fun parse(o: JSONObject) = ActivityEntry(
             o.getLong("id"), o.getString("at"), o.getString("kind"), o.getString("text"),
             if (o.has("detail") && !o.isNull("detail")) o.getString("detail") else null, o.optInt("count", 1),
+            if (o.has("photo") && !o.isNull("photo")) o.getString("photo") else null,
         )
     }
 }
@@ -108,6 +116,8 @@ sealed interface Event {
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
     data class Activity(val seq: Long, val entries: List<ActivityEntry>) : Event
+    /** A wrong-password photo (JPEG) fetched from the laptop. */
+    class Photo(val seq: Long, val id: String, val jpeg: ByteArray) : Event
     data class CallAnswer(val seq: Long, val sdp: String) : Event
     /** JSON {candidate, sdpMid, sdpMLineIndex} from the laptop. */
     data class CallIce(val candidate: String) : Event
@@ -209,6 +219,7 @@ class LockClient(
                 val list = m.getJSONArray("entries")
                 onEvent(Event.Activity(m.getLong("seq"), (0 until list.length()).map { ActivityEntry.parse(list.getJSONObject(it)) }))
             }
+            "photo" -> onEvent(Event.Photo(m.getLong("seq"), m.getString("id"), java.util.Base64.getDecoder().decode(m.getString("data"))))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }
     }

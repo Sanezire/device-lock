@@ -32,6 +32,8 @@ public sealed class TrayHost : IDisposable
     }
 
     public CallService Calls { get; }
+    public PhotoStore PhotoFiles { get; } = new();
+    private readonly System.Windows.Threading.DispatcherTimer _photoCleanup = new() { Interval = TimeSpan.FromHours(1) };
     private readonly System.Windows.Threading.DispatcherTimer _autoLock = new() { Interval = TimeSpan.FromSeconds(15) };
     private DateOnly _lastDailyLock;
 
@@ -47,6 +49,12 @@ public sealed class TrayHost : IDisposable
         }
         catch (Exception e) { Log.Error("Auto-lock failed", e); }
     }
+    private void CleanPhotos()
+    {
+        try { PhotoFiles.DeleteExpired(Store); }
+        catch (Exception e) { Log.Error("Old photos not deleted", e); }
+    }
+
     private CallBannerWindow? _banner;
 
     private void ShowCallBanner(bool active, bool screen, bool controlling)
@@ -102,6 +110,9 @@ public sealed class TrayHost : IDisposable
         _icon.Icon = LoadIcon();
         _icon.Visible = true;
 
+        _photoCleanup.Tick += (_, _) => CleanPhotos();
+        _photoCleanup.Start();
+        CleanPhotos();
         _autoLock.Tick += (_, _) => CheckAutoLock();
         _autoLock.Start();
         Locks.StatusChanged += status =>
@@ -120,6 +131,7 @@ public sealed class TrayHost : IDisposable
                 Store = Store, Locks = Locks, Protector = new DpapiProtector(),
                 Settings = PhoneSettings,
                 Calls = Calls,
+                Photos = PhotoFiles,
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;
