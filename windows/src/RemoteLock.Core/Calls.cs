@@ -11,6 +11,11 @@ public interface ICallService
     /// <summary>An ICE candidate from the phone, as JSON {candidate, sdpMid, sdpMLineIndex}.</summary>
     void AddIceCandidate(ICallPeer peer, string candidateJson);
     void End(ICallPeer peer, string reason);
+    /// <summary>
+    /// The phone's connection dropped. The call is held for a few seconds so the phone can reconnect and pick it
+    /// up again instead of it ending.
+    /// </summary>
+    void Lost(ICallPeer peer);
     /// <summary>"camera" or "screen".</summary>
     void SetView(ICallPeer peer, string view);
     /// <summary>
@@ -24,6 +29,8 @@ public interface ICallService
 /// <summary>The phone end of a call, as seen by the laptop.</summary>
 public interface ICallPeer
 {
+    /// <summary>Which paired phone this is, the same across reconnects.</summary>
+    string PeerId { get; }
     Task SendIceCandidateAsync(string candidateJson);
     Task SendCallEndedAsync(string reason);
 }

@@ -21,6 +21,8 @@ public sealed class ClientSession(
 
     public PairedDevice? Device { get; private set; }
 
+    public string PeerId => Device?.Id ?? "";
+
     public async Task RunAsync(CancellationToken stopping)
     {
         try
@@ -64,7 +66,7 @@ public sealed class ClientSession(
         }
         finally
         {
-            calls?.End(this, "The phone disconnected.");
+            calls?.Lost(this);
             registry.Remove(this);
         }
     }

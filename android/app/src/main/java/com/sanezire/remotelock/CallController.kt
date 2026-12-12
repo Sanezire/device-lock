@@ -38,6 +38,8 @@ class CallController(
         fun onIceCandidate(json: String)
         fun onConnected()
         fun onFailed(reason: String)
+        /** The connection dropped after it was working (network change, Wi-Fi hiccup). */
+        fun onDropped() {}
         fun onLaptopLevel(level: Float)
         /** A message from the laptop on the control link (started, stopped, focus). */
         fun onControlMessage(message: JSONObject) {}
@@ -58,6 +60,10 @@ class CallController(
     private var previousMode = AudioManager.MODE_NORMAL
     private var closed = false
     private var control: DataChannel? = null
+    private var wasConnected = false
+    private val dropCheck = Runnable {
+        if (!closed && pc?.connectionState() == PeerConnection.PeerConnectionState.DISCONNECTED) listener.onDropped()
+    }
 
     init {
         ensureInitialized(context)
@@ -218,8 +224,18 @@ class CallController(
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
             main.post {
                 when (state) {
-                    PeerConnection.PeerConnectionState.CONNECTED -> listener.onConnected()
-                    PeerConnection.PeerConnectionState.FAILED -> fail("Lost the connection to the laptop.")
+                    PeerConnection.PeerConnectionState.CONNECTED -> {
+                        main.removeCallbacks(dropCheck)
+                        wasConnected = true
+                        listener.onConnected()
+                    }
+                    // "Disconnected" often recovers by itself within a second or two; only treat it as a drop if it lasts.
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> if (wasConnected) {
+                        main.removeCallbacks(dropCheck)
+                        main.postDelayed(dropCheck, 3000)
+                    }
+                    PeerConnection.PeerConnectionState.FAILED ->
+                        if (wasConnected) { if (!closed) listener.onDropped() } else fail("Couldn't connect to the laptop.")
                     else -> {}
                 }
             }

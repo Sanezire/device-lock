@@ -38,11 +38,31 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         if (store.GetSetting(SettingKeys.CallEnabled) == "off")
             throw new CallRefusedException("Live view is turned off in the laptop's settings.");
 
-        Call? previous;
-        lock (_gate) { previous = _call; _call = null; }
-        previous?.Close("Another phone started a call.");
+        Call? previous, lingering;
+        lock (_gate)
+        {
+            previous = _call;
+            _call = null;
+            lingering = _lingering;
+            _lingering = null;
+        }
+        // The same phone calling again within a few seconds of a drop is the same call picking up again.
+        var resumedFrom = new[] { previous, lingering }.FirstOrDefault(c => c is not null && c.PeerId == peer.PeerId);
+        if (previous is not null)
+        {
+            previous.Superseded = true;
+            previous.Resumed = previous == resumedFrom;
+            previous.Close(previous.Resumed ? null : "Another phone started a call.");
+        }
+        if (lingering is not null && lingering != resumedFrom) Record(lingering);
 
         var call = new Call(peer, deviceName, OnEnded, () => CanControl(), OnControlStopped);
+        if (resumedFrom is not null)
+        {
+            call.Started = resumedFrom.Started;
+            call.UsedScreen = resumedFrom.UsedScreen;
+            Interlocked.Exchange(ref resumedFrom.Recorded, 1); // recorded once, by the call that carries on
+        }
         string answer;
         try { answer = await call.AnswerAsync(offerSdp); }
         catch (CallRefusedException) { call.Close(null); throw; }
@@ -57,7 +77,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         _screen.Reset();
         _active.Set();
         ActiveChanged?.Invoke(true, false, false);
-        Log.Info($"Live view started by {deviceName}");
+        Log.Info(resumedFrom is null ? $"Live view started by {deviceName}" : $"Live view picked up again by {deviceName}");
         return answer;
     }
 
@@ -80,20 +100,74 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         call!.Close(null);
     }
 
+    public void Lost(ICallPeer peer)
+    {
+        Call? call;
+        lock (_gate)
+        {
+            if (_call?.Peer != peer) return;
+            call = _call;
+            _call = null;
+        }
+        call!.Close(null, dropped: true);
+    }
+
+    /// <summary>How long a dropped call waits for the phone to come back.</summary>
+    public static readonly TimeSpan ReconnectWindow = TimeSpan.FromSeconds(15);
+    private Call? _lingering;
+
     private void OnEnded(Call call)
     {
-        if (call.Live && Interlocked.Exchange(ref call.Recorded, 1) == 0)
+        if (call.Superseded)
         {
-            var minutes = Math.Max(1, (int)Math.Round((DateTime.UtcNow - call.Started).TotalMinutes));
-            ActivityLog.Record(store, ActivityKinds.Call, $"Live view, {minutes} min",
-                call.UsedScreen ? "Camera, then screen" : "Camera");
+            // Replaced by a new call: by the same phone reconnecting (one call, nothing to record yet) or another phone.
+            if (!call.Resumed) Record(call);
+            return;
         }
-        lock (_gate) if (_call == call) _call = null;
         bool idle;
-        lock (_gate) idle = _call is null;
+        lock (_gate)
+        {
+            if (_call == call) _call = null;
+            idle = _call is null;
+        }
         if (!idle) return;
-        _active.Reset();
-        _screen.Reset();
+        if (call.Dropped && call.Live)
+        {
+            // Keep the indicator up and wait for the phone to come back.
+            lock (_gate) _lingering = call;
+            Log.Info("Live view connection dropped; waiting for the phone to reconnect");
+            _ = Task.Delay(ReconnectWindow).ContinueWith(_ =>
+            {
+                lock (_gate)
+                {
+                    if (_lingering != call) return;
+                    _lingering = null;
+                    if (_call is not null) { Record(call); return; }
+                }
+                Record(call);
+                GoIdle();
+            });
+            return;
+        }
+        Record(call);
+        GoIdle();
+    }
+
+    private void Record(Call call)
+    {
+        if (!call.Live || Interlocked.Exchange(ref call.Recorded, 1) != 0) return;
+        var minutes = Math.Max(1, (int)Math.Round((DateTime.UtcNow - call.Started).TotalMinutes));
+        ActivityLog.Record(store, ActivityKinds.Call, $"Live view, {minutes} min", call.UsedScreen ? "Camera, then screen" : "Camera");
+    }
+
+    private void GoIdle()
+    {
+        try
+        {
+            _active.Reset();
+            _screen.Reset();
+        }
+        catch (ObjectDisposedException) { return; } // the app is closing
         ActiveChanged?.Invoke(false, false, false);
         Log.Info("Live view ended");
     }
@@ -236,8 +310,13 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             catch (Exception e) { Log.Error("Sending to the phone's control link failed", e); }
         }
 
-        public readonly DateTime Started = DateTime.UtcNow;
+        public DateTime Started = DateTime.UtcNow;
         public bool UsedScreen, Live;
+        /// <summary>Ended because the connection dropped, rather than by either side.</summary>
+        public bool Dropped;
+        /// <summary>A newer call took over; <see cref="Resumed"/> when it was the same phone reconnecting.</summary>
+        public volatile bool Superseded, Resumed;
+        public string PeerId => Peer.PeerId;
         public int Recorded;
         // While the phone's voice is playing, the laptop sends silence instead of its microphone, so you don't
         // hear yourself echo back from the laptop's speakers (Windows has no built-in echo cancelling here).
@@ -303,7 +382,8 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
                         await _video.StartVideo();
                     }
                     else if (state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed)
-                        Close(state == RTCPeerConnectionState.failed ? "The connection to the phone dropped." : null);
+                        // A failed connection is held open for the phone to reconnect, so nothing is sent to it.
+                        Close(null, dropped: state == RTCPeerConnectionState.failed);
                 }
                 catch (Exception e)
                 {
@@ -384,8 +464,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             return (value & 0x80) != 0 ? -magnitude : magnitude;
         }
 
-        public void Close(string? reason)
+        public void Close(string? reason, bool dropped = false)
         {
+            if (dropped) Dropped = true;
             if (Interlocked.Exchange(ref _closed, 1) == 1) return;
             StopControl(null);
             if (reason is not null) _ = Peer.SendCallEndedAsync(reason);

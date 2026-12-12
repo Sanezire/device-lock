@@ -44,6 +44,9 @@ data class CallState(
     val editing: Boolean = false,
     /** "Address bar in Google Chrome", when known. */
     val typingInto: String? = null,
+    /** The connection dropped; trying to pick the call up again until [reconnectUntil] (ms). */
+    val reconnecting: Boolean = false,
+    val reconnectUntil: Long = 0,
 )
 
 data class UiState(
@@ -77,15 +80,36 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     private var connectionJob: Job? = null
     private var visible = false
 
+    private var network: android.net.Network? = null
+    private val networkWatch = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(available: android.net.Network) {
+            viewModelScope.launch {
+                val previous = network
+                network = available
+                // Switched networks (Wi-Fi to mobile data, say): the old connections are dead, so start over now
+                // instead of waiting for them to time out.
+                if (previous != null && previous != available && visible && !mutable.value.pairing) {
+                    if (mutable.value.call != null) callDropped()
+                    restart()
+                }
+            }
+        }
+    }
+
     /** The app connects only while it is on screen. */
     fun onVisible() {
         visible = true
+        runCatching {
+            getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkWatch)
+        }
         discovery.start()
         if (!mutable.value.pairing) restart()
     }
 
     fun onHidden() {
         visible = false
+        runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkWatch) }
+        network = null
         endCall(tellLaptop = true)
         discovery.stop()
         if (!mutable.value.pairing) connectionJob?.cancel()
@@ -228,23 +252,85 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         mutable.update { it.copy(call = CallState(), message = null) }
-        call = CallController(getApplication(), object : CallController.Listener {
-            override fun onOffer(sdp: String) = request("callStart", sdp)
-            override fun onIceCandidate(json: String) = request("callIce", json)
-            override fun onConnected() = mutable.update {
-                it.copy(call = it.call?.copy(connected = true, startedAt = System.currentTimeMillis()))
-            }
-            override fun onFailed(reason: String) = endCall(reason)
-            override fun onLaptopLevel(level: Float) = mutable.update { it.copy(call = it.call?.copy(laptopLevel = level)) }
-            override fun onControlMessage(message: JSONObject) = onControl(message)
-        }).also { it.start() }
+        call = newController().also { it.start() }
+    }
+
+    private fun newController() = CallController(getApplication(), object : CallController.Listener {
+        override fun onOffer(sdp: String) = request("callStart", sdp)
+        override fun onIceCandidate(json: String) = request("callIce", json)
+        override fun onConnected() = onCallConnected()
+        override fun onFailed(reason: String) {
+            if (mutable.value.call?.reconnecting != true) return endCall(reason)
+            // This attempt didn't connect; try again shortly while there's time left.
+            dropController()
+            viewModelScope.launch { delay(2000); if (mutable.value.connection == Connection.Online) resumeCall() }
+        }
+        override fun onDropped() = callDropped()
+        override fun onLaptopLevel(level: Float) = mutable.update { it.copy(call = it.call?.copy(laptopLevel = level)) }
+        override fun onControlMessage(message: JSONObject) = onControl(message)
+    })
+
+    private fun onCallConnected() {
+        val before = mutable.value.call ?: return
+        reconnectJob?.cancel()
+        mutable.update {
+            it.copy(call = it.call?.copy(connected = true, reconnecting = false,
+                startedAt = if (before.startedAt == 0L) System.currentTimeMillis() else before.startedAt))
+        }
+        if (!before.reconnecting) return
+        // Picked up again: put back what the call was doing before the drop.
+        call?.setMuted(before.muted)
+        call?.setSpeaker(before.speaker)
+        if (before.screen) request("callView", "screen")
+        if (resumeControl) {
+            resumeControl = false
+            mutable.update { it.copy(call = it.call?.copy(controlStarting = true)) }
+            request("controlStart", null)
+        }
+    }
+
+    // ---- Picking a dropped call up again ----
+
+    private var reconnectJob: Job? = null
+    private var resumeControl = false
+
+    /** The call's connection dropped: keep the call screen and try again for up to 15 seconds. */
+    private fun callDropped() {
+        val current = mutable.value.call ?: return
+        if (current.reconnecting) { dropController(); return }
+        resumeControl = current.controlling
+        dropController()
+        mutable.update {
+            it.copy(call = it.call?.copy(connected = false, reconnecting = true, reconnectUntil = System.currentTimeMillis() + 15_000,
+                controlling = false, controlStarting = false, editing = false, typingInto = null, laptopLevel = 0f))
+        }
+        reconnectJob?.cancel()
+        reconnectJob = viewModelScope.launch {
+            delay(15_000)
+            if (mutable.value.call?.reconnecting == true) endCall("Lost the connection to the laptop.")
+        }
+        // With the laptop link still up, start again now; otherwise the next "ready" from the laptop does it.
+        if (mutable.value.connection == Connection.Online) resumeCall()
+    }
+
+    private fun dropController() {
+        call?.close()
+        call = null
+    }
+
+    private fun resumeCall() {
+        if (mutable.value.call?.reconnecting != true || call != null) return
+        call = newController().also { it.start() }
     }
 
     fun endCall(reason: String? = null, tellLaptop: Boolean = true) {
-        val active = call ?: return
+        if (call == null && mutable.value.call == null) return
+        reconnectJob?.cancel()
+        resumeControl = false
+        val active = call
         call = null
         if (tellLaptop) request("callEnd", null)
-        active.close()
+        active?.close()
         mutable.update { it.copy(call = null, message = reason) }
     }
 
@@ -370,6 +456,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                                 it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
                             }
                             QuickLink.remember(getApplication(), event.status)
+                            resumeCall()
                         }
                         is Event.Status -> {
                             // Unlocking clears the lock screen message on the laptop.
@@ -399,7 +486,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false) }
-            endCall("Lost the connection to the laptop.", tellLaptop = false)
+            // A call survives the link to the laptop dropping for a few seconds; it reconnects on the next "ready".
+            if (mutable.value.call != null) callDropped()
             delay(wait)
             wait = (wait * 2).coerceAtMost(10_000L)
         }

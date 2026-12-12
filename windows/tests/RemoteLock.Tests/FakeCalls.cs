@@ -18,6 +18,7 @@ sealed class FakeCalls : ICallService
 
     public void AddIceCandidate(ICallPeer peer, string candidateJson) => Candidates.Add(candidateJson);
     public void End(ICallPeer peer, string reason) { if (peer == Peer) Ended = reason; }
+    public void Lost(ICallPeer peer) { if (peer == Peer) Ended = "lost"; }
     public string View = "camera";
     public void SetView(ICallPeer peer, string view) { if (peer == Peer) View = view; }
     public bool Controlling;

@@ -104,7 +104,7 @@ fun CallScreen(
                     Text(state.laptop?.name?.uppercase() ?: "", Modifier.weight(1f), fontFamily = Chakra, fontWeight = FontWeight.Bold,
                         fontSize = 13.sp, letterSpacing = 1.5.sp, color = TextMain, maxLines = 1)
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (call.connected) Red else Muted))
-                    Text(if (call.connected) "LIVE %02d:%02d".format(seconds / 60, seconds % 60) else "CONNECTING",
+                    Text(if (call.connected) "LIVE %02d:%02d".format(seconds / 60, seconds % 60) else if (call.reconnecting) "RECONNECTING" else "CONNECTING",
                         fontFamily = Chakra, fontSize = 13.sp, letterSpacing = 1.5.sp, color = TextMain)
                 }
                 Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -113,7 +113,8 @@ fun CallScreen(
                 }
             }
 
-            Video(controller, call.connected, call.screen, controlling, onInput, Modifier.fillMaxWidth().weight(1f))
+            Video(controller, call.connected, call.screen, controlling, call.reconnecting, call.reconnectUntil, onInput,
+                Modifier.fillMaxWidth().weight(1f))
 
             if (controlling) {
                 Text("Tap to click · hold to right-click · drag to move · two fingers to scroll or zoom",
@@ -152,7 +153,7 @@ fun CallScreen(
 @Composable
 private fun Video(
     controller: CallController?, connected: Boolean, screen: Boolean, controlling: Boolean,
-    onInput: (JSONObject) -> Unit, modifier: Modifier,
+    reconnecting: Boolean, reconnectUntil: Long, onInput: (JSONObject) -> Unit, modifier: Modifier,
 ) {
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     var box by remember { mutableStateOf(Size.Zero) }
@@ -310,7 +311,21 @@ private fun Video(
                 drawCircle(Red, radius = 4.dp.toPx(), center = at)
             }
         }
-        if (!connected) {
+        if (reconnecting) {
+            var left by remember { mutableLongStateOf(15) }
+            LaunchedEffect(reconnectUntil) {
+                while (true) { left = ((reconnectUntil - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0); delay(250) }
+            }
+            Column(
+                Modifier.fillMaxSize().background(Color(0xB3000000)).semantics { contentDescription = "Reconnecting to the laptop" },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                CircularProgressIndicator(color = Red, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                Text("RECONNECTING", Modifier.padding(top = 12.dp), fontFamily = Chakra, fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp, letterSpacing = 3.sp, color = TextMain)
+                Text("Picking the call up again · ${left}s", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = Soft)
+            }
+        } else if (!connected) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Red, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 Text(if (screen) "STARTING THE SCREEN VIEW" else "STARTING THE LAPTOP CAMERA", Modifier.padding(top = 12.dp), fontFamily = Chakra,
