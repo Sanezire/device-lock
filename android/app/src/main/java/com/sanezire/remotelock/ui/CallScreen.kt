@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -268,7 +269,8 @@ private fun Video(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (controller != null) {
+        // A new call controller (after reconnecting) needs a new view attached to it.
+        if (controller != null) key(controller) {
             Box(
                 Modifier.aspectRatio(zoom.aspect).graphicsLayer {
                     scaleX = zoom.scale
@@ -286,7 +288,7 @@ private fun Video(
                         }
                     },
                     onRelease = { renderer ->
-                        controller.setRenderer(null)
+                        controller.clearRenderer(renderer)
                         renderer.release()
                     },
                     modifier = Modifier.fillMaxSize(),

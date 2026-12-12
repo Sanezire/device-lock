@@ -159,6 +159,14 @@ class CallController(
         channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(message.toString().toByteArray(Charsets.UTF_8)), false))
     }
 
+    /**
+     * Detaches [renderer], but only if it's still the one attached. Switching layouts creates the new view before the
+     * old one is released; clearing unconditionally then took the video away from the new view too (grey picture).
+     */
+    fun clearRenderer(renderer: VideoSink) {
+        if (sink === renderer) setRenderer(null)
+    }
+
     fun setMuted(muted: Boolean) { mic?.setEnabled(!muted) }
 
     @Suppress("DEPRECATION")
