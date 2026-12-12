@@ -13,6 +13,7 @@ public static class ActivityKinds
     public const string Call = "call";
     public const string Alert = "alert";
     public const string Message = "message";
+    public const string File = "file";
 }
 
 /// <summary>What happened to the laptop, newest first, shown on the phone's Activity screen.</summary>

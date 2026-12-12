@@ -135,7 +135,7 @@ public sealed class ScreenMessageWindow : Window
         };
     }
 
-    private static FrameworkElement Logo() => new Viewbox
+    internal static FrameworkElement Logo() => new Viewbox
     {
         Width = 20, Height = 22, VerticalAlignment = VerticalAlignment.Center,
         Child = new Canvas
@@ -150,6 +150,6 @@ public sealed class ScreenMessageWindow : Window
         },
     };
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern int GetWindowLong(IntPtr hwnd, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 }

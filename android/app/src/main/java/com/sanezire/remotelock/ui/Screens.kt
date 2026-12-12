@@ -140,6 +140,7 @@ private fun ActivityRow(entry: ActivityEntry, photo: ByteArray?, onPhoto: (Activ
             "unlocked" -> Box(marker.background(TextMain))
             "locked" -> Box(marker.background(Color(0xFF5B5B63)))
             "message" -> Box(marker.border(1.5.dp, TextMain))
+            "file" -> Box(marker.border(1.5.dp, Soft))
             else -> Box(marker.background(Red))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -296,4 +297,103 @@ fun PhotoScreen(state: UiState, onBack: () -> Unit, onSave: (String) -> Unit, on
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) } },
         )
     }
+}
+
+/** Files picked on the phone or shared to the app, sent one after another to the laptop's Downloads. */
+@Composable
+fun FilesScreen(
+    state: UiState, onBack: () -> Unit, onAdd: () -> Unit, onRemove: (android.net.Uri) -> Unit,
+    onSend: () -> Unit, onCancel: () -> Unit,
+) {
+    val files = state.outgoing
+    val sending = state.sendingFiles
+    val online = state.connection == com.sanezire.remotelock.Connection.Online
+    val left = files.filter { it.state != com.sanezire.remotelock.FileState.Sent }
+    val done = files.isNotEmpty() && left.isEmpty()
+    Box(Modifier.fillMaxSize().hudGrid()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column { PageTop(state, "Send files", onBack) }
+            Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).rotate(45f).background(TextMain))
+                Text("Saved to the laptop's Downloads folder", Modifier.padding(start = 12.dp), color = Soft, fontSize = 14.sp)
+            }
+            val position = files.indexOfFirst { it.state == com.sanezire.remotelock.FileState.Sending } + 1
+            Text(if (sending && position > 0) "SENDING · $position OF ${files.size}" else "FILES",
+                fontFamily = Chakra, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(files, key = { it.uri.toString() }) { file -> FileRow(file, removable = !sending) { onRemove(file.uri) } }
+                if (!sending) item {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, Muted.copy(alpha = 0.5f), Cut).clip(Cut)
+                            .clickable(onClick = onAdd),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("+ ADD FILES", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = Soft) }
+                }
+            }
+            val total = left.sumOf { it.size.coerceAtLeast(0) }
+            if (files.isEmpty()) Text("Pick files here, or use Share → Iraac's Lock from Gallery, Files or any other app.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            else if (sending) Text("Keep the app open until it's done. If the connection drops, the unfinished file is thrown away on the laptop; send it again.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            else if (!done) Text("${left.size} ${if (left.size == 1) "file" else "files"} · ${fileSize(total)} · up to 500 MB each",
+                color = Muted, fontSize = 13.sp)
+            if (!online && !done) Text("Not connected to the laptop.", color = RedText, fontSize = 14.sp)
+            state.message?.let { Text(it, color = RedText, fontSize = 14.sp) }
+            Spacer(Modifier.weight(1f))
+            when {
+                sending -> NoteButton("CANCEL", primary = false, enabled = true, modifier = Modifier.fillMaxWidth(), onClick = onCancel)
+                done -> NoteButton("DONE", primary = true, enabled = true, modifier = Modifier.fillMaxWidth(), onClick = onBack)
+                else -> NoteButton(if (left.size == 1) "SEND 1 FILE" else "SEND ${left.size} FILES", primary = true,
+                    enabled = left.isNotEmpty() && online, modifier = Modifier.fillMaxWidth(), onClick = onSend)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(file: com.sanezire.remotelock.OutgoingFile, removable: Boolean, onRemove: () -> Unit) {
+    val state = file.state
+    Column(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 34.dp, height = 40.dp).background(Color(0x1AFFFFFF)), contentAlignment = Alignment.BottomCenter) {
+                Text(file.name.substringAfterLast('.', "").take(4).uppercase(), Modifier.padding(bottom = 4.dp),
+                    fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 9.sp, letterSpacing = 1.sp, color = Soft)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(file.name, color = TextMain, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (state == com.sanezire.remotelock.FileState.Sending && file.size > 0) "${fileSize(file.sent)} of ${fileSize(file.size)}"
+                    else if (file.size >= 0) fileSize(file.size) else "", color = Muted, fontSize = 12.sp)
+            }
+            when (state) {
+                com.sanezire.remotelock.FileState.Sent -> Tag("SENT", TextMain)
+                com.sanezire.remotelock.FileState.Failed -> if (removable) RemoveButton(file.name, onRemove) else Tag("FAILED", RedText)
+                com.sanezire.remotelock.FileState.Sending -> Tag(if (file.size > 0) "${(file.sent * 100 / file.size).coerceIn(0, 100)}%" else "…", RedText)
+                com.sanezire.remotelock.FileState.Waiting -> if (removable) RemoveButton(file.name, onRemove) else Tag("WAITING", Muted)
+            }
+        }
+        if (state == com.sanezire.remotelock.FileState.Sending && file.size > 0) {
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).background(Color(0x1AFFFFFF))) {
+                Box(Modifier.fillMaxWidth((file.sent.toFloat() / file.size).coerceIn(0f, 1f)).height(3.dp).background(Red))
+            }
+        }
+        file.error?.let { Text(it, Modifier.padding(top = 6.dp), color = RedText, fontSize = 13.sp) }
+    }
+}
+
+@Composable
+private fun Tag(text: String, color: Color) =
+    Text(text, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp, color = color)
+
+@Composable
+private fun RemoveButton(name: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clickable(onClick = onClick).semantics { contentDescription = "Remove $name" },
+        contentAlignment = Alignment.Center) { Text("✕", color = Muted, fontSize = 16.sp) }
+}
+
+private fun fileSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
+    else -> "%.2f GB".format(bytes / 1024.0 / 1024 / 1024)
 }

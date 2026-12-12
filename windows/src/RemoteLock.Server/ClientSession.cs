@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -18,6 +18,7 @@ public sealed class ClientSession(
     private readonly SemaphoreSlim _sending = new(1, 1);
     private readonly string _nonce = Base64Url.Encode(RandomNumberGenerator.GetBytes(32));
     private long _lastSeq;
+    private IncomingFile? _incoming;
 
     public PairedDevice? Device { get; private set; }
 
@@ -56,6 +57,7 @@ public sealed class ClientSession(
                 if (store.GetDevice(Device.Id) is null) break;
                 if (message.Type == "ping") await SendAsync(new PongMessage());
                 else if (message.Type == "command") await ExecuteAsync(message);
+                else if (message.Type == "fileChunk") await ReceiveChunkAsync(message);
             }
             await CloseAsync();
         }
@@ -67,6 +69,7 @@ public sealed class ClientSession(
         finally
         {
             calls?.Lost(this);
+            _incoming?.Dispose();
             registry.Remove(this);
         }
     }
@@ -100,7 +103,8 @@ public sealed class ClientSession(
 
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
-         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage"];
+         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage",
+         "fileStart", "fileEnd", "fileCancel"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -218,6 +222,39 @@ public sealed class ClientSession(
                     await SendAsync(new ResultMessage(m.Seq, true, null));
                     await SendAsync(new ActivityMessage(m.Seq, store.ListActivity(ActivityLog.Keep)));
                     break;
+                case "fileStart":
+                    _incoming?.Dispose();
+                    _incoming = null;
+                    string? startError;
+                    if (files is null) startError = "This laptop can't receive files.";
+                    else
+                    {
+                        (_incoming, startError) = IncomingFiles.Begin(files.Folder,
+                            m.Body is null ? null : JsonSerializer.Deserialize<FileStart>(m.Body, Protocol.Json));
+                    }
+                    await SendAsync(new ResultMessage(m.Seq, startError is null, startError));
+                    break;
+                case "fileEnd":
+                    var finishing = _incoming;
+                    _incoming = null;
+                    string? endError;
+                    if (finishing is null || finishing.Id != m.Body) endError = "That file was cancelled. Send it again.";
+                    else
+                    {
+                        (var saved, endError) = finishing.Finish();
+                        finishing.Dispose();
+                        if (saved is not null)
+                        {
+                            ActivityLog.Record(store, ActivityKinds.File, "File received", Path.GetFileName(saved));
+                            files!.Received(saved, finishing.Size, Device.Name);
+                        }
+                    }
+                    await SendAsync(new ResultMessage(m.Seq, endError is null, endError));
+                    break;
+                case "fileCancel":
+                    if (_incoming is not null && _incoming.Id == m.Body) { _incoming.Dispose(); _incoming = null; }
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    break;
                 case "controlStop":
                     calls?.StopControl(this);
                     await SendAsync(new ResultMessage(m.Seq, true, null));
@@ -241,6 +278,32 @@ public sealed class ClientSession(
         {
             logger.LogError(e, "{Command} failed", m.Command);
             await SendAsync(new ResultMessage(m.Seq, false, "The laptop could not complete that."));
+        }
+    }
+
+    private readonly byte[] _chunk = new byte[IncomingFiles.ChunkBytes];
+
+    private async Task ReceiveChunkAsync(ClientMessage m)
+    {
+        var file = _incoming;
+        if (file is null || m.Id != file.Id) return; // cancelled or finished; late pieces are dropped
+        string? error;
+        try
+        {
+            error = m.Data is null || !Convert.TryFromBase64String(m.Data, _chunk, out var length) ? "Part of the file was unreadable."
+                : file.Write(m.Offset, _chunk.AsSpan(0, length));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(e, "Writing a file from the phone failed");
+            error = "The laptop couldn't save the file. Its disk may be full.";
+        }
+        if (error is null) await SendAsync(new FileAckMessage(file.Id, file.Received));
+        else
+        {
+            file.Dispose();
+            _incoming = null;
+            await SendAsync(new FileErrorMessage(file.Id, error));
         }
     }
 

@@ -10,6 +10,7 @@ namespace RemoteLock.App;
 /// <summary>The background application: tray icon, local server and lock controller.</summary>
 public sealed class TrayHost : IDisposable
 {
+    private FileInbox? _files;
     private readonly Application _app;
     private readonly Forms.NotifyIcon _icon = new();
     private SettingsWindow? _settings;
@@ -121,9 +122,12 @@ public sealed class TrayHost : IDisposable
             if (status.Locked || status.WindowsLocked) Calls.StopControlAll("The laptop locked, so control stopped.");
             // Locking closes settings, so unlocking from the phone doesn't leave them open.
             if (status.Locked) _app.Dispatcher.BeginInvoke(() => _settings?.Close());
+            if (!status.Locked && !status.WindowsLocked) _files?.Unlocked();
         };
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
 
+        _files = new FileInbox(_app.Dispatcher, Store, () => Locks.Status.Locked || Locks.Status.WindowsLocked, () => _banner is not null);
+        _ = Task.Run(() => IncomingFiles.CleanStale(_files.Folder));
         try
         {
             Server = await RemoteLockServer.StartAsync(new ServerOptions
@@ -133,6 +137,7 @@ public sealed class TrayHost : IDisposable
                 Calls = Calls,
                 Photos = PhotoFiles,
                 ScreenMessages = new ScreenMessages(_app.Dispatcher, Store, () => _banner is not null),
+                Files = _files,
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;

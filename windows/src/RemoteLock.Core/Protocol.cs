@@ -57,6 +57,10 @@ public sealed record ClientMessage
     public string? Command { get; init; }
     public string? Body { get; init; }
     public long Seq { get; init; }
+    // File pieces: their checksum was signed in fileStart, so the pieces themselves aren't signed.
+    public string? Id { get; init; }
+    public long Offset { get; init; }
+    public string? Data { get; init; }
 }
 
 public sealed record ChallengeMessage(string Nonce, int V = Protocol.Version, string Type = "challenge");

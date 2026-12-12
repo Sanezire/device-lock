@@ -130,9 +130,10 @@ var calls = new FakeCalls();
 var power = new FakePower();
 var photos = new FakePhotos();
 var screenMessages = new FakeScreenMessages();
+var files = new FakeFiles();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files,
 });
 var phone = new Phone(server);
 
@@ -446,6 +447,84 @@ await Test("messages go to the screen when unlocked and the lock screen when loc
     await locks.LockAsync();
     await d.Receive();
     server.RemoveDevice(id);
+});
+
+Check(IncomingFiles.SafeName("../../Windows/evil.exe") == "evil.exe", "folders stripped");
+Check(IncomingFiles.SafeName("a<b>:c?.txt") == "a_b__c_.txt", "bad characters replaced");
+Check(IncomingFiles.SafeName("CON.txt") == "_CON.txt", "device names avoided");
+Check(IncomingFiles.SafeName("  ...  ") == "file" && IncomingFiles.SafeName(null) == "file", "empty names");
+Check(IncomingFiles.SafeName("notes. ") == "notes", "trailing dots trimmed");
+Check(IncomingFiles.SafeName(new string('x', 300) + ".pdf") is { Length: 150 } cut && cut.EndsWith(".pdf"), "long names cut");
+
+await Test("files from the phone land in the folder only when complete and intact", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    var content = new byte[100_000];
+    Random.Shared.NextBytes(content);
+    var sha = Convert.ToHexStringLower(SHA256.HashData(content));
+    var fileId = Guid.NewGuid().ToString("N");
+    async Task SendAll(string fid, byte[] bytes)
+    {
+        for (var offset = 0; offset < bytes.Length; offset += IncomingFiles.ChunkBytes)
+        {
+            var part = bytes.AsSpan(offset, Math.Min(IncomingFiles.ChunkBytes, bytes.Length - offset)).ToArray();
+            await d.Send(new { type = "fileChunk", id = fid, offset, data = Convert.ToBase64String(part) });
+            var ack = await d.Receive();
+            Check(ack.GetProperty("type").GetString() == "fileAck" && ack.GetProperty("received").GetInt64() == offset + part.Length, "acked");
+        }
+    }
+
+    await phone.Request(d, "fileStart", 1, JsonSerializer.Serialize(new { id = fileId, name = "../photo.jpg", size = content.Length, sha256 = sha }));
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "started");
+    await SendAll(fileId, content);
+    Check(!File.Exists(Path.Combine(files.Folder, "photo.jpg")), "not visible before it's finished");
+    await phone.Request(d, "fileEnd", 2, fileId);
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "finished");
+    var saved = Path.Combine(files.Folder, "photo.jpg");
+    Check(File.ReadAllBytes(saved).AsSpan().SequenceEqual(content), "same bytes");
+    Check(files.Got[^1] is { Bytes: 100_000, From: "Test phone" } && files.Got[^1].Path == saved, "told the laptop");
+    Check(store.ListActivity(1)[0] is { Kind: "file", Detail: "photo.jpg" }, "recorded");
+
+    // Same name again gets (1); a damaged file never appears.
+    var second = Guid.NewGuid().ToString("N");
+    await phone.Request(d, "fileStart", 3, JsonSerializer.Serialize(new { id = second, name = "photo.jpg", size = content.Length, sha256 = sha }));
+    await d.Receive();
+    await SendAll(second, content);
+    await phone.Request(d, "fileEnd", 4, second);
+    Check((await d.Receive()).GetProperty("ok").GetBoolean() && File.Exists(Path.Combine(files.Folder, "photo (1).jpg")), "renamed");
+
+    var bad = Guid.NewGuid().ToString("N");
+    await phone.Request(d, "fileStart", 5, JsonSerializer.Serialize(new { id = bad, name = "bad.bin", size = content.Length, sha256 = new string('0', 64) }));
+    await d.Receive();
+    await SendAll(bad, content);
+    await phone.Request(d, "fileEnd", 6, bad);
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && !File.Exists(Path.Combine(files.Folder, "bad.bin")), "damaged rejected");
+
+    // Too big, and a piece out of order.
+    await phone.Request(d, "fileStart", 7, JsonSerializer.Serialize(new { id = bad, name = "big.iso", size = IncomingFiles.MaxBytes + 1, sha256 = sha }));
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "too big refused");
+    await phone.Request(d, "fileStart", 8, JsonSerializer.Serialize(new { id = bad, name = "gap.bin", size = content.Length, sha256 = sha }));
+    await d.Receive();
+    await d.Send(new { type = "fileChunk", id = bad, offset = 5, data = Convert.ToBase64String(new byte[10]) });
+    Check((await d.Receive()).GetProperty("type").GetString() == "fileError", "gap refused");
+    Check(Directory.GetFiles(files.Folder).Length == 2, "no leftovers");
+
+    // An unfinished file is removed when the phone disconnects.
+    await phone.Request(d, "fileStart", 9, JsonSerializer.Serialize(new { id = second, name = "half.bin", size = content.Length, sha256 = sha }));
+    await d.Receive();
+    await d.Send(new { type = "fileChunk", id = second, offset = 0, data = Convert.ToBase64String(content.AsSpan(0, 1000).ToArray()) });
+    await d.Receive();
+    server.RemoveDevice(id);
+    for (var i = 0; i < 50 && Directory.GetFiles(files.Folder).Length > 2; i++) await Task.Delay(50);
+    Check(Directory.GetFiles(files.Folder).Length == 2, "half file removed");
+    Directory.Delete(files.Folder, true);
 });
 
 await Test("web pages cannot open the socket", async () =>

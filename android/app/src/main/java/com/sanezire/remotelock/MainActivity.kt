@@ -23,6 +23,10 @@ import com.sanezire.remotelock.ui.ActivityScreen
 import com.sanezire.remotelock.ui.AlertsScreen
 import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.NoteScreen
+import com.sanezire.remotelock.ui.FilesScreen
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import com.sanezire.remotelock.ui.PhotoScreen
 import com.sanezire.remotelock.ui.Dashboard
 import com.sanezire.remotelock.ui.RemoteLockTheme
@@ -43,6 +47,28 @@ class MainActivity : FragmentActivity() {
         else { afterMicrophone = then; microphone.launch(Manifest.permission.RECORD_AUDIO) }
     }
 
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.addFiles(uris)
+    }
+
+    /** Share → Iraac's Lock from another app. */
+    private fun takeShared(intent: Intent?) {
+        val uris = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        if (uris.isEmpty()) model.showMessage("Only files can be sent to the laptop.") else model.addFiles(uris)
+        intent?.action = null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeShared(intent)
+    }
+
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         result.contents?.let(model::pair)
     }
@@ -53,6 +79,7 @@ class MainActivity : FragmentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        if (savedInstanceState == null) takeShared(intent)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             RemoteLockTheme {
@@ -79,6 +106,16 @@ class MainActivity : FragmentActivity() {
                 } else if (state.showActivity && state.laptop != null) {
                     BackHandler(onBack = model::closeActivity)
                     ActivityScreen(state = state, onBack = model::closeActivity, onPhoto = model::viewPhoto)
+                } else if (state.showFiles && state.laptop != null) {
+                    BackHandler(onBack = model::closeFiles)
+                    FilesScreen(
+                        state = state,
+                        onBack = model::closeFiles,
+                        onAdd = { picker.launch(arrayOf("*/*")) },
+                        onRemove = model::removeFile,
+                        onSend = model::sendFiles,
+                        onCancel = model::cancelFiles,
+                    )
                 } else if (state.showNote && state.laptop != null) {
                     BackHandler(onBack = model::closeNote)
                     NoteScreen(state = state, onBack = model::closeNote, onSend = model::sendMessage, onClear = model::clearNote)
@@ -107,6 +144,7 @@ class MainActivity : FragmentActivity() {
                         },
                         onWake = model::wake,
                         onAlerts = model::openAlerts,
+                        onFiles = model::openFiles,
                     )
                 }
             }

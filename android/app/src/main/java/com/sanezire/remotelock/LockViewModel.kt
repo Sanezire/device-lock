@@ -24,6 +24,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 enum class Connection { Connecting, Online, Offline, Rejected }
 
@@ -73,7 +82,25 @@ data class UiState(
     val viewingPhoto: ActivityEntry? = null,
     /** Non-null while the call screen is open. */
     val call: CallState? = null,
+    /** The send files screen is open, with the files picked or shared to the app. */
+    val showFiles: Boolean = false,
+    val outgoing: List<OutgoingFile> = emptyList(),
+    val sendingFiles: Boolean = false,
 )
+
+enum class FileState { Waiting, Sending, Sent, Failed }
+
+data class OutgoingFile(
+    val uri: Uri, val name: String, val size: Long,
+    val sent: Long = 0, val state: FileState = FileState.Waiting, val error: String? = null,
+)
+
+/** How far the laptop has got with the file being sent. */
+private data class FileProgress(val id: String, val received: Long, val error: String? = null)
+
+private const val CHUNK = 40 * 1024
+private const val WINDOW = 16L * CHUNK
+private const val MAX_FILE = 500L * 1024 * 1024
 
 class LockViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = LaptopRepository(app)
@@ -272,6 +299,185 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeNote() = mutable.update { it.copy(showNote = false, message = null) }
+
+    // ---- Send files ----
+
+    private val waiting = java.util.concurrent.ConcurrentHashMap<Long, CompletableDeferred<Event.Result>>()
+    private val progress = MutableStateFlow(FileProgress("", 0))
+    @Volatile private var sendingId: String? = null
+    @Volatile private var progressShownAt = 0L
+    private var filesJob: Job? = null
+
+    fun openFiles() = mutable.update { it.copy(showFiles = true, message = null) }
+
+    fun closeFiles() = mutable.update {
+        // Sending carries on in the background; finished lists are cleared.
+        it.copy(showFiles = false, message = null,
+            outgoing = if (it.sendingFiles) it.outgoing else it.outgoing.filter { f -> f.state != FileState.Sent })
+    }
+
+    /** Files picked on the phone or shared to the app from another one. */
+    fun addFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (mutable.value.laptop == null) { showMessage("Pair a laptop first."); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val added = uris.distinct().mapNotNull { uri ->
+                runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (!c.moveToFirst()) return@use null
+                        val name = c.getString(0)?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "file"
+                        val size = if (c.isNull(1)) -1L else c.getLong(1)
+                        OutgoingFile(uri, name, size)
+                    }
+                }.getOrNull()
+            }
+            mutable.update { s ->
+                val known = s.outgoing.map { it.uri }.toSet()
+                s.copy(showFiles = true, message = if (added.size < uris.distinct().size) "Some files couldn't be opened." else null,
+                    outgoing = s.outgoing.filter { it.state != FileState.Sent } + added.filter { it.uri !in known })
+            }
+        }
+    }
+
+    fun removeFile(uri: Uri) = mutable.update {
+        if (it.sendingFiles) it else it.copy(outgoing = it.outgoing.filter { f -> f.uri != uri })
+    }
+
+    fun sendFiles() {
+        if (filesJob?.isActive == true) return
+        val target = client
+        if (target == null || mutable.value.connection != Connection.Online) { showMessage("Not connected to the laptop."); return }
+        mutable.update { s ->
+            s.copy(sendingFiles = true, message = null, outgoing = s.outgoing.map {
+                if (it.state == FileState.Sent) it else it.copy(state = FileState.Waiting, sent = 0, error = null)
+            })
+        }
+        filesJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                for (file in mutable.value.outgoing.filter { it.state == FileState.Waiting }) {
+                    val error = sendFile(target, file)
+                    updateFile(file.uri) {
+                        if (error == null) it.copy(state = FileState.Sent, sent = it.size.coerceAtLeast(it.sent), error = null)
+                        else it.copy(state = FileState.Failed, error = error)
+                    }
+                    if (client !== target) break
+                }
+            } finally {
+                sendingId?.let { id ->
+                    sendingId = null
+                    viewModelScope.launch(Dispatchers.IO) { target.send("fileCancel", id) }
+                }
+                mutable.update { s ->
+                    s.copy(sendingFiles = false, outgoing = s.outgoing.map {
+                        if (it.state == FileState.Sending) it.copy(state = FileState.Waiting, sent = 0) else it
+                    })
+                }
+            }
+        }
+    }
+
+    fun cancelFiles() { filesJob?.cancel() }
+
+    private fun updateFile(uri: Uri, change: (OutgoingFile) -> OutgoingFile) =
+        mutable.update { s -> s.copy(outgoing = s.outgoing.map { if (it.uri == uri) change(it) else it }) }
+
+    /** Returns null once the laptop has the whole file, or what went wrong. */
+    private suspend fun sendFile(target: LockClient, file: OutgoingFile): String? {
+        val resolver = getApplication<Application>().contentResolver
+        updateFile(file.uri) { it.copy(state = FileState.Sending, sent = 0, error = null) }
+        val buffer = ByteArray(CHUNK)
+        // The checksum goes in the signed start message; the laptop only keeps the file if it matches.
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        try {
+            resolver.openInputStream(file.uri)?.use { input ->
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                    size += n
+                    if (size > MAX_FILE) return "Files can be up to 500 MB."
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                }
+            } ?: return "Couldn't open this file."
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { return "Couldn't read this file." }
+        updateFile(file.uri) { it.copy(size = size) }
+
+        val id = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val sha = digest.digest().joinToString("") { "%02x".format(it) }
+        progress.value = FileProgress(id, 0)
+        sendingId = id
+        val start = command(target, "fileStart",
+            JSONObject().put("id", id).put("name", file.name).put("size", size).put("sha256", sha).toString())
+        if (!start.ok) { sendingId = null; return start.error ?: "The laptop refused the file." }
+
+        try {
+            var offset = 0L
+            resolver.openInputStream(file.uri)?.use { input ->
+                while (true) {
+                    val n = readFull(input, buffer)
+                    if (n <= 0) break
+                    if (offset + n > size) return "The file changed while sending. Send it again."
+                    // A few pieces in flight at a time, so nothing piles up if the connection is slow.
+                    waitFor(id) { offset - it <= WINDOW }?.let { return it }
+                    if (!target.sendChunk(id, offset, buffer, n)) return "Lost the connection to the laptop."
+                    offset += n
+                }
+            } ?: return "Couldn't open this file."
+            if (offset != size) return "The file changed while sending. Send it again."
+            waitFor(id) { it >= size }?.let { return it }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { return "Couldn't read this file." }
+
+        sendingId = null
+        val end = command(target, "fileEnd", id)
+        return if (end.ok) null else end.error ?: "The laptop couldn't save the file."
+    }
+
+    private fun readFull(input: java.io.InputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val n = input.read(buffer, total, buffer.size - total)
+            if (n < 0) break
+            total += n
+        }
+        return total
+    }
+
+    private suspend fun waitFor(id: String, ready: (Long) -> Boolean): String? {
+        val state = withTimeoutOrNull(30_000) { progress.first { it.id == id && (it.error != null || ready(it.received)) } }
+            ?: return "The laptop stopped answering. Send it again."
+        return state.error
+    }
+
+    private fun onFileAck(event: Event.FileAck) {
+        progress.update { if (it.id == event.id && it.error == null) it.copy(received = event.received) else it }
+        val now = System.currentTimeMillis()
+        if (now - progressShownAt < 150) return
+        progressShownAt = now
+        mutable.update { s ->
+            s.copy(outgoing = s.outgoing.map { if (it.state == FileState.Sending) it.copy(sent = event.received) else it })
+        }
+    }
+
+    /** A signed command whose answer is needed before carrying on. */
+    private suspend fun command(target: LockClient, command: String, body: String?): Event.Result {
+        val answer = CompletableDeferred<Event.Result>()
+        var seq = 0L
+        val sent = withContext(Dispatchers.IO) { target.send(command, body) { seq = it; waiting[it] = answer } }
+        if (sent == null) {
+            waiting.remove(seq)
+            return Event.Result(seq, false, "Lost the connection to the laptop.")
+        }
+        return withTimeoutOrNull(60_000) { answer.await() }
+            ?: Event.Result(seq, false, "The laptop didn't answer.").also { waiting.remove(seq) }
+    }
+
+    private fun connectionLost() {
+        progress.update { if (it.error == null) it.copy(error = "Lost the connection to the laptop.") else it }
+        waiting.values.forEach { it.complete(Event.Result(0, false, "Lost the connection to the laptop.")) }
+        waiting.clear()
+    }
 
     fun openAlerts() = mutable.update { it.copy(showAlerts = true, message = null) }
     fun closeAlerts() = mutable.update { it.copy(showAlerts = false, message = null) }
@@ -531,9 +737,15 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                         // Something happened on the laptop: an open Activity screen shows it straight away.
                         is Event.ActivityAdded -> if (mutable.value.showActivity) refreshActivity()
                         is Event.Result -> {
-                            mutable.update { it.copy(busy = false, message = event.error) }
-                            onCallEvent(event)
+                            val waiter = waiting.remove(event.seq)
+                            if (waiter != null) waiter.complete(event)
+                            else {
+                                mutable.update { it.copy(busy = false, message = event.error) }
+                                onCallEvent(event)
+                            }
                         }
+                        is Event.FileAck -> onFileAck(event)
+                        is Event.FileError -> progress.update { if (it.id == event.id) it.copy(error = event.error) else it }
                         is Event.Settings -> mutable.update { it.copy(settings = event.settings) }
                         is Event.CallAnswer, is Event.CallIce, is Event.CallEnded -> onCallEvent(event)
                         is Event.Rejected -> rejected = true
@@ -544,9 +756,11 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 if (connected || rejected) break
             }
             if (rejected) {
+                connectionLost()
                 mutable.update { it.copy(connection = Connection.Rejected, status = null, busy = false) }
                 return
             }
+            connectionLost()
             mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false) }
             // A call survives the link to the laptop dropping for a few seconds; it reconnects on the next "ready".
             if (mutable.value.call != null) callDropped()

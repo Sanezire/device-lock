@@ -127,6 +127,8 @@ sealed interface Event {
     /** JSON {candidate, sdpMid, sdpMLineIndex} from the laptop. */
     data class CallIce(val candidate: String) : Event
     data class CallEnded(val reason: String) : Event
+    data class FileAck(val id: String, val received: Long) : Event
+    data class FileError(val id: String, val error: String) : Event
     /** The laptop refused this phone; retrying will not help. */
     data class Rejected(val code: String, val message: String) : Event
     /** Always the last event. */
@@ -153,7 +155,7 @@ class LockClient(
     )
 
     /** Returns the sequence number to match against [Event.Result], or null when not connected. */
-    fun send(command: String, body: String? = null): Long? {
+    fun send(command: String, body: String? = null, beforeSend: (Long) -> Unit = {}): Long? {
         val challenge = nonce
         if (!ready || challenge == null) return null
         // Numbers must arrive in increasing order, so numbering and sending happen together.
@@ -163,8 +165,17 @@ class LockClient(
                 .put("type", "command").put("command", command).put("seq", seq)
                 .put("signature", sign(Protocol.requestPayload(challenge, seq, command, body)))
             if (body != null) message.put("body", body)
+            beforeSend(seq)
             return if (socket.send(message.toString())) seq else null
         }
+    }
+
+    /** A piece of a file announced with a signed fileStart; the laptop checks the whole file's checksum. */
+    fun sendChunk(id: String, offset: Long, data: ByteArray, length: Int): Boolean {
+        if (!ready) return false
+        val message = JSONObject().put("type", "fileChunk").put("id", id).put("offset", offset)
+            .put("data", java.util.Base64.getEncoder().encodeToString(data.copyOf(length)))
+        return socket.send(message.toString())
     }
 
     fun close() {
@@ -226,6 +237,8 @@ class LockClient(
             }
             "activityAdded" -> onEvent(Event.ActivityAdded(ActivityEntry.parse(m.getJSONObject("entry"))))
             "photo" -> onEvent(Event.Photo(m.getLong("seq"), m.getString("id"), java.util.Base64.getDecoder().decode(m.getString("data"))))
+            "fileAck" -> onEvent(Event.FileAck(m.getString("id"), m.getLong("received")))
+            "fileError" -> onEvent(Event.FileError(m.getString("id"), m.getString("error")))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }
     }
