@@ -25,7 +25,7 @@ public partial class OutroWindow : Window
     {
         InitializeComponent();
         Spaced.SetText(Granted, "ACCESS GRANTED");
-        Welcome.Text = $"Welcome back, {look.Owner}";
+        Welcome.Text = look.Welcome;
         Spaced.SetText(SourceText, by);
         for (var i = 0; i < 8; i++)
             Segments.Children.Add(new Rectangle { Fill = Brushes.White, Opacity = 0.15, Margin = new Thickness(2, 0, 2, 0) });

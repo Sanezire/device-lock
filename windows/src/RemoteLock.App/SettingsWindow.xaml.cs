@@ -45,6 +45,7 @@ public partial class SettingsWindow : Window
         var appearance = LockAppearance.Load(store);
         OwnerText.Text = appearance.Owner;
         MessageText.Text = appearance.Message;
+        OutroTextBox.Text = appearance.OutroText ?? "";
         IntroSwitch.IsChecked = appearance.Intro;
         SoundSwitch.IsChecked = appearance.Sound;
         OutroSwitch.IsChecked = appearance.Outro;
@@ -61,6 +62,7 @@ public partial class SettingsWindow : Window
         var look = LockAppearance.Load(_store);
         if (!OwnerText.IsKeyboardFocusWithin) OwnerText.Text = look.Owner;
         if (!MessageText.IsKeyboardFocusWithin) MessageText.Text = look.Message;
+        if (!OutroTextBox.IsKeyboardFocusWithin) OutroTextBox.Text = look.OutroText ?? "";
         IntroSwitch.IsChecked = look.Intro;
         OutroSwitch.IsChecked = look.Outro;
         CallSwitch.IsChecked = _store.GetSetting(SettingKeys.CallEnabled) != "off";
@@ -216,6 +218,9 @@ public partial class SettingsWindow : Window
         var message = MessageText.Text.Trim();
         var owner = OwnerText.Text.Trim();
         PreviewMessage.Text = message.Length > 0 ? message : LockAppearance.DefaultMessage;
+        var shownName = owner.Length > 0 ? owner : LockAppearance.DefaultOwner;
+        OutroLine.Text = OutroTextBox.Text.Trim().Length > 0 ? $"After unlocking: \"{OutroTextBox.Text.Trim()}\""
+            : $"Empty shows \"{SettingDefaults.Welcome(shownName)}\"";
         IntroLine.Text = $"The intro says \"{(owner.Length > 0 ? owner : LockAppearance.DefaultOwner)} has locked this device\"";
         PreviewClock.Text = DateTime.Now.ToString("HH:mm");
         PreviewDate.Text = DateTime.Now.ToString("dddd, d MMMM");
@@ -346,6 +351,8 @@ public partial class SettingsWindow : Window
     {
         _store.SetSetting(SettingKeys.OwnerName, OwnerText.Text.Trim().Length == 0 ? null : OwnerText.Text.Trim());
         _store.SetSetting(SettingKeys.LockMessage, MessageText.Text.Trim().Length == 0 ? null : MessageText.Text.Trim());
+        var outro = OutroTextBox.Text.Trim();
+        _store.SetSetting(SettingKeys.OutroText, outro.Length == 0 ? null : outro[..Math.Min(outro.Length, SettingDefaults.OutroTextMax)]);
     }
 
     private void OnIntroChanged(object sender, RoutedEventArgs e)

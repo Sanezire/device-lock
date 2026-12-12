@@ -220,6 +220,13 @@
                                 </Border>
                                 <Border Style="{StaticResource RowLine}">
                                     <StackPanel Margin="0,8">
+                                        <TextBlock Text="Message on the unlock overlay" />
+                                        <TextBox x:Name="OutroTextBox" MaxLength="40" Margin="0,8,0,0" LostFocus="OnSaveText" TextChanged="OnPreviewText" AutomationProperties.Name="Message on the unlock overlay" />
+                                        <TextBlock x:Name="OutroLine" Style="{StaticResource Note}" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource RowLine}">
+                                    <StackPanel Margin="0,8">
                                         <TextBlock Text="Message on the lock panel" />
                                         <TextBox x:Name="MessageText" MaxLength="140" Margin="0,8,0,0" LostFocus="OnSaveText" TextChanged="OnPreviewText" AutomationProperties.Name="Lock screen message" />
                                     </StackPanel>

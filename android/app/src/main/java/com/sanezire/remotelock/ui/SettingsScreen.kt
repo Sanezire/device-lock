@@ -85,6 +85,9 @@ fun SettingsScreen(state: UiState, onBack: () -> Unit, onChange: (JSONObject) ->
 private fun Settings(s: LaptopSettings, onChange: (JSONObject) -> Unit, onRemovePhone: (String) -> Unit) {
     Section("LOCK SCREEN")
     TextSetting("Name on the intro", s.ownerName, 24) { onChange(JSONObject().put("ownerName", it)) }
+    TextSetting("Message on the unlock overlay", s.outroText ?: "", 40) { onChange(JSONObject().put("outroText", it)) }
+    Text(if (s.outroText == null) "Empty shows \"Welcome back, ${s.ownerName}\"" else "Clear it to go back to \"Welcome back, ${s.ownerName}\"",
+        color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 0.dp))
     TextSetting("Message", s.message, 140) { onChange(JSONObject().put("message", it)) }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Background", Modifier.weight(1f), color = TextMain, fontSize = 16.sp)

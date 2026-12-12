@@ -65,6 +65,8 @@ data class LaptopSettings(
     val photo: Boolean = false,
     /** A message kept at the top of the laptop's screen, if any. */
     val screenMessage: String? = null,
+    /** The unlock overlay's line, or null for "Welcome back, name". */
+    val outroText: String? = null,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -88,6 +90,7 @@ data class LaptopSettings(
                 o.optString("indicatorCorner", "top-right"),
                 o.optBoolean("photo", false),
                 if (o.has("screenMessage") && !o.isNull("screenMessage")) o.getString("screenMessage") else null,
+                if (o.has("outroText") && !o.isNull("outroText")) o.getString("outroText") else null,
             )
         }
     }

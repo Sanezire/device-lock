@@ -451,6 +451,15 @@ await Test("messages go to the screen when unlocked and the lock screen when loc
     server.RemoveDevice(id);
 });
 
+{
+    var outroStore = new MemoryStore();
+    var outroSettings = new StoreSettingsService(outroStore);
+    Check(outroSettings.Apply(new SettingsChange { OutroText = "  Hello again, boss  " }) is null &&
+          outroSettings.Read().OutroText == "Hello again, boss", "unlock message saved");
+    Check(outroSettings.Apply(new SettingsChange { OutroText = new string('x', 41) }) is not null, "unlock message too long");
+    Check(outroSettings.Apply(new SettingsChange { OutroText = "" }) is null && outroSettings.Read().OutroText is null, "unlock message cleared");
+    Check(SettingDefaults.Welcome("Iraac") == "Welcome back, Iraac", "default unlock message");
+}
 Check(IncomingFiles.SafeName("../../Windows/evil.exe") == "evil.exe", "folders stripped");
 Check(IncomingFiles.SafeName("a<b>:c?.txt") == "a_b__c_.txt", "bad characters replaced");
 Check(IncomingFiles.SafeName("CON.txt") == "_CON.txt", "device names avoided");

@@ -157,7 +157,8 @@ public static class LockScreen
 }
 
 public sealed record LockAppearance(
-    string Message, string Color, string? Image, string Owner, bool Intro, bool Sound, int PairedPhones, bool Outro, bool Photo = false)
+    string Message, string Color, string? Image, string Owner, bool Intro, bool Sound, int PairedPhones, bool Outro, bool Photo = false,
+    string? OutroText = null)
 {
     public const string DefaultMessage = SettingDefaults.Message;
     public const string DefaultColor = SettingDefaults.Background;
@@ -173,5 +174,9 @@ public sealed record LockAppearance(
         store.GetSetting(SettingKeys.IntroSound) != "off",
         store.ListDevices().Count,
         store.GetSetting(SettingKeys.OutroEnabled) != "off",
-        Photos.Enabled(store));
+        Photos.Enabled(store),
+        store.GetSetting(SettingKeys.OutroText));
+
+    /// <summary>What the unlock overlay says.</summary>
+    public string Welcome => OutroText ?? SettingDefaults.Welcome(Owner);
 }

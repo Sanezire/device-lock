@@ -5,6 +5,9 @@ namespace RemoteLock.Core;
 public static class SettingDefaults
 {
     public const string Owner = "Iraac";
+    public const int OutroTextMax = 40;
+    /// <summary>The unlock overlay's line when none is set.</summary>
+    public static string Welcome(string owner) => $"Welcome back, {owner}";
     public const string Message = "This laptop is locked.";
     public const string Background = "#060607";
     public static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
@@ -21,7 +24,8 @@ public sealed record LaptopSettings(
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
     bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null,
     string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null,
-    bool Control = true, string IndicatorCorner = "top-right", bool Photo = false, string? ScreenMessage = null);
+    bool Control = true, string IndicatorCorner = "top-right", bool Photo = false, string? ScreenMessage = null,
+    string? OutroText = null);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -29,6 +33,8 @@ public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffs
 public sealed record SettingsChange
 {
     public string? OwnerName { get; init; }
+    /// <summary>The unlock overlay's line; "" goes back to "Welcome back, name".</summary>
+    public string? OutroText { get; init; }
     public string? Message { get; init; }
     public string? Background { get; init; }
     public bool? ClearPicture { get; init; }
@@ -86,7 +92,8 @@ public sealed partial class StoreSettingsService(
         store.GetSetting(SettingKeys.ControlEnabled) != "off",
         SettingDefaults.Corner(store),
         Photos.Enabled(store),
-        store.GetSetting(SettingKeys.ScreenMessage));
+        store.GetSetting(SettingKeys.ScreenMessage),
+        store.GetSetting(SettingKeys.OutroText));
 
     public string? Apply(SettingsChange change)
     {
@@ -95,6 +102,12 @@ public sealed partial class StoreSettingsService(
             owner = owner.Trim();
             if (owner.Length > 24) return "Keep the name to 24 characters.";
             store.SetSetting(SettingKeys.OwnerName, owner.Length == 0 ? null : owner);
+        }
+        if (change.OutroText is { } welcome)
+        {
+            welcome = welcome.Trim().ReplaceLineEndings(" ");
+            if (welcome.Length > SettingDefaults.OutroTextMax) return $"Keep the unlock message to {SettingDefaults.OutroTextMax} characters.";
+            store.SetSetting(SettingKeys.OutroText, welcome.Length == 0 ? null : welcome);
         }
         if (change.Message is { } message)
         {
