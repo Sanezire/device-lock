@@ -13,6 +13,11 @@ public static class AutoLock
     public static bool IsTime(string text) =>
         text.Length == 5 && TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
+    /// <summary>Why <see cref="ShouldLock"/> locked, for the activity history.</summary>
+    public static string Reason(IStore store, TimeSpan idle) =>
+        IdleMinutes(store) is > 0 and var m && idle >= TimeSpan.FromMinutes(m)
+            ? $"Idle for {m} minutes" : $"Daily lock at {DailyTime(store)}";
+
     /// <summary>
     /// Decides whether to lock now. <paramref name="lastDaily"/> is the day the daily lock last fired, so it fires
     /// once a day, within two minutes after the set time (a laptop asleep at that time doesn't lock on waking).

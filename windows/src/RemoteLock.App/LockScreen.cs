@@ -114,6 +114,18 @@ public static class LockScreen
         };
         callTimer.Start();
 
+        // A message from the phone appears and disappears without restarting the lock screen.
+        var noteTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        void ShowNote()
+        {
+            string? note = null;
+            try { note = PhoneMessage.Read(store); } catch (Exception e) { Log.Error("Phone message unreadable", e); }
+            windows.ForEach(w => w.ShowPhoneMessage(note, appearance.Owner));
+        }
+        noteTimer.Tick += (_, _) => ShowNote();
+        noteTimer.Start();
+        ShowNote();
+
         var focus = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         focus.Tick += (_, _) =>
         {

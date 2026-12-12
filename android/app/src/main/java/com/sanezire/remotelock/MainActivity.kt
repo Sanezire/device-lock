@@ -19,7 +19,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.sanezire.remotelock.ui.ActivityScreen
 import com.sanezire.remotelock.ui.CallScreen
+import com.sanezire.remotelock.ui.NoteScreen
 import com.sanezire.remotelock.ui.Dashboard
 import com.sanezire.remotelock.ui.RemoteLockTheme
 import com.sanezire.remotelock.ui.SettingsScreen
@@ -62,6 +64,12 @@ class MainActivity : FragmentActivity() {
                         onSpeaker = model::toggleSpeaker,
                         onView = model::showScreen,
                     )
+                } else if (state.showActivity && state.laptop != null) {
+                    BackHandler(onBack = model::closeActivity)
+                    ActivityScreen(state = state, onBack = model::closeActivity)
+                } else if (state.showNote && state.laptop != null) {
+                    BackHandler(onBack = model::closeNote)
+                    NoteScreen(state = state, onBack = model::closeNote, onShow = model::showNoteOnLaptop, onClear = model::clearNote)
                 } else if (state.showSettings && state.laptop != null) {
                     BackHandler(onBack = model::closeSettings)
                     SettingsScreen(
@@ -79,6 +87,8 @@ class MainActivity : FragmentActivity() {
                         onForget = model::forget,
                         onSettings = { confirmIdentity("Open laptop settings", model::openSettings) },
                         onLiveView = { confirmIdentity("Start live view") { withMicrophone(model::startCall) } },
+                        onActivity = { confirmIdentity("See laptop activity", model::openActivity) },
+                        onNote = model::openNote,
                     )
                 }
             }

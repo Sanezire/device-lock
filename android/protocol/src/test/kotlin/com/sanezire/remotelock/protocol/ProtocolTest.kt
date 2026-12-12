@@ -111,6 +111,18 @@ class ProtocolTest {
         val after = events.await<Event.Settings>().settings
         assertEquals("Tester", after.ownerName)
         assertEquals(false, after.sound)
+
+        // Lock screen message (the laptop is locked) and the history.
+        client.send("showMessage", "Hello from the test")
+        assertTrue(events.await<Event.Result>().ok)
+        assertEquals("Hello from the test", events.await<Event.Settings>().settings.phoneMessage)
+        client.send("clearMessage")
+        assertTrue(events.await<Event.Result>().ok)
+        assertEquals(null, events.await<Event.Settings>().settings.phoneMessage)
+        client.send("getActivity")
+        val history = events.await<Event.Activity>().entries
+        assertEquals("Locked from phone", history.first().text)
+        assertTrue(history.any { it.text == "Unlocked from phone" && it.detail == "JVM test" })
         client.close()
 
         // The token was single use.

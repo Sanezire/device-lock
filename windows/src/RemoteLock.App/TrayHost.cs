@@ -38,7 +38,8 @@ public sealed class TrayHost : IDisposable
             if (!Passwords.IsConfigured || Locks.Status.Locked || Locks.Status.WindowsLocked) return;
             if (!AutoLock.ShouldLock(Store, Native.IdleTime(), DateTime.Now, ref _lastDailyLock)) return;
             Log.Info("Auto-lock");
-            await Locks.LockAsync();
+            var reason = AutoLock.Reason(Store, Native.IdleTime());
+            if ((await Locks.LockAsync()).Ok) ActivityLog.Record(Store, ActivityKinds.Locked, "Locked automatically", reason);
         }
         catch (Exception e) { Log.Error("Auto-lock failed", e); }
     }
@@ -124,8 +125,15 @@ public sealed class TrayHost : IDisposable
 
     public async Task LockAsync(int testSeconds = 0)
     {
+        var wasLocked = Locks.Status.Locked;
         var outcome = await Locks.LockAsync(testSeconds);
-        if (outcome.Ok) return;
+        if (outcome.Ok)
+        {
+            if (!wasLocked)
+                ActivityLog.Record(Store, ActivityKinds.Locked, testSeconds > 0 ? "Test lock started" : "Locked on the laptop",
+                    testSeconds > 0 ? $"Releases after {testSeconds} seconds" : "From the tray menu");
+            return;
+        }
         Dialog.Show(null, "Can't lock", outcome.Error ?? "The lock screen could not start.");
         if (!Passwords.IsConfigured) OpenSettings();
     }

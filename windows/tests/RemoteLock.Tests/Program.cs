@@ -271,6 +271,46 @@ await Test("live view signalling: offer, answer, candidates both ways, end", asy
     server.RemoveDevice(id);
 });
 
+await Test("activity history and the lock screen message", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    await locks.UnlockAsync();
+    await d.Receive(); // status
+
+    await phone.Request(d, "showMessage", 1, "Call me");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "message accepted while unlocked");
+    await d.Receive();
+
+    await phone.Request(d, "lock", 2, null);
+    for (var i = 0; i < 2; i++) await d.Receive(); // result and status
+    await phone.Request(d, "showMessage", 3, new string('x', PhoneMessage.MaxLength + 1));
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "long message accepted");
+    await d.Receive();
+    await phone.Request(d, "showMessage", 4, "  This laptop is lost.\nPlease call.  ");
+    Check((await d.Receive()).GetProperty("ok").GetBoolean(), "message refused");
+    Check((await d.Receive()).GetProperty("settings").GetProperty("phoneMessage").GetString() == "This laptop is lost. Please call.", "message in settings");
+    Check(PhoneMessage.Read(store) == "This laptop is lost. Please call.", "message stored");
+
+    await phone.Request(d, "clearMessage", 5, null);
+    await d.Receive();
+    Check(!(await d.Receive()).GetProperty("settings").TryGetProperty("phoneMessage", out _) && PhoneMessage.Read(store) is null, "cleared");
+
+    ActivityLog.Record(store, ActivityKinds.Failed, "Wrong password", "On the lock screen");
+    ActivityLog.Record(store, ActivityKinds.Failed, "Wrong password", "On the lock screen");
+    await phone.Request(d, "getActivity", 6, null);
+    var entries = (await d.Receive()).GetProperty("entries").EnumerateArray().ToList();
+    Check(entries[0].GetProperty("count").GetInt32() == 2 && entries[0].GetProperty("kind").GetString() == "failed", "grouped failures");
+    Check(entries[1].GetProperty("text").GetString() == "Locked from phone" && entries[1].GetProperty("detail").GetString() == "Test phone", "lock recorded");
+    server.RemoveDevice(id);
+});
+
 await Test("web pages cannot open the socket", async () =>
 {
     using var socket = phone.NewSocket();

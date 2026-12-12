@@ -13,6 +13,11 @@ public interface IStore
     IReadOnlyList<PairedDevice> ListDevices();
     void RemoveDevice(string id);
     void TouchDevice(string id, DateTimeOffset seen);
+    /// <summary>Adds an event and keeps only the newest <see cref="ActivityLog.Keep"/>.</summary>
+    void AddActivity(ActivityEntry entry);
+    void UpdateActivity(ActivityEntry entry);
+    /// <summary>Newest first.</summary>
+    IReadOnlyList<ActivityEntry> ListActivity(int limit);
 }
 
 public static class SettingKeys
@@ -29,6 +34,8 @@ public static class SettingKeys
     public const string OutroEnabled = "outro.enabled";
     public const string CallEnabled = "call.enabled";
     public const string AutoLockIdle = "autolock.idle";   // minutes, absent = off
+    public const string PhoneMessage = "lock.phone-message";       // shown on the lock screen until cleared or unlocked
+    public const string PhoneMessageAt = "lock.phone-message.at";
     public const string AutoLockAt = "autolock.at";       // "HH:mm" local time, absent = off
 }
 
@@ -47,6 +54,31 @@ public sealed class MemoryStore : IStore
 {
     private readonly ConcurrentDictionary<string, string> _settings = new();
     private readonly ConcurrentDictionary<string, PairedDevice> _devices = new();
+    private readonly List<ActivityEntry> _activity = [];
+    private long _nextActivity;
+
+    public void AddActivity(ActivityEntry entry)
+    {
+        lock (_activity)
+        {
+            _activity.Insert(0, entry with { Id = ++_nextActivity });
+            if (_activity.Count > ActivityLog.Keep) _activity.RemoveRange(ActivityLog.Keep, _activity.Count - ActivityLog.Keep);
+        }
+    }
+
+    public void UpdateActivity(ActivityEntry entry)
+    {
+        lock (_activity)
+        {
+            var i = _activity.FindIndex(e => e.Id == entry.Id);
+            if (i >= 0) _activity[i] = entry;
+        }
+    }
+
+    public IReadOnlyList<ActivityEntry> ListActivity(int limit)
+    {
+        lock (_activity) return _activity.Take(limit).ToList();
+    }
 
     public string? GetSetting(string key) => _settings.GetValueOrDefault(key);
 

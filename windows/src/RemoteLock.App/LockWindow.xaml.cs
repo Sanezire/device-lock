@@ -54,6 +54,14 @@ public partial class LockWindow : Window
         CallNotice.Screen = screen;
         CallNotice.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
     }
+    public void ShowPhoneMessage(string? text, string owner)
+    {
+        NotePanel.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        if (text is null || NoteText.Text == text) return;
+        NoteText.Text = text;
+        Spaced.SetText(NoteFrom, $"MESSAGE FROM {owner.ToUpperInvariant()}");
+    }
+
     /// <summary>Raised when the person presses a key or clicks during the intro.</summary>
     public event Action? IntroSkipRequested;
 
@@ -145,6 +153,7 @@ public partial class LockWindow : Window
         _checking = false;
         if (ok) { Unlocked?.Invoke(); return; }
         _throttle.RecordFailure();
+        ActivityLog.Record(_passwords.Store, ActivityKinds.Failed, "Wrong password", "On the lock screen");
         Feedback.Text = "That password is not right.";
         FocusPassword();
     }

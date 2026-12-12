@@ -51,6 +51,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
             if (Status.WindowsLocked) return LockOutcome.Fail("Windows is already locked.");
 
             CancelOutro();
+            PhoneMessage.Clear(_passwords.Store); // a note is for the lock it was sent to
             var session = await Task.Run(() => Start(testSeconds));
             if (session is null) return LockOutcome.Fail("The lock screen could not start.");
             _session = session;
@@ -129,6 +130,8 @@ public sealed class DesktopLockController : ILockController, IDisposable
 
     private async Task OnPasswordAcceptedAsync(Session session)
     {
+        Record(ActivityKinds.Unlocked, session.Test ? "Test lock ended" : "Unlocked with password",
+            session.Test ? null : "On the laptop");
         try { await PrepareOutroAsync(session.Test ? "TEST LOCK ENDED" : "UNLOCKED WITH PASSWORD"); }
         finally
         {
@@ -181,6 +184,7 @@ public sealed class DesktopLockController : ILockController, IDisposable
                 {
                     CancelOutro();
                     Log.Error($"Lock screen ended unexpectedly (code {code}); locking Windows instead.");
+                    Record(ActivityKinds.Alert, "Lock screen closed unexpectedly", "Windows lock used instead");
                     _fallback();
                 }
                 Publish(Status with { Locked = false });
@@ -193,7 +197,8 @@ public sealed class DesktopLockController : ILockController, IDisposable
     private async Task ReleaseAfterAsync(Session session, int seconds)
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
-        if (_session == session) await UnlockAsync("TEST LOCK ENDED");
+        if (_session != session) return;
+        if ((await UnlockAsync("TEST LOCK ENDED")).Ok) Record(ActivityKinds.Unlocked, "Test lock ended");
     }
 
     private async void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -204,7 +209,10 @@ public sealed class DesktopLockController : ILockController, IDisposable
             if (e.Reason != SessionSwitchReason.SessionUnlock) return;
             Publish(Status with { WindowsLocked = false });
             // The owner just proved who they are to Windows, so release our lock too (recovery path).
-            for (var i = 0; i < 10 && !(await UnlockAsync()).Ok; i++) await Task.Delay(500);
+            var wasLocked = _session is not null;
+            var ok = false;
+            for (var i = 0; i < 10 && !(ok = (await UnlockAsync()).Ok); i++) await Task.Delay(500);
+            if (ok && wasLocked) Record(ActivityKinds.Unlocked, "Unlocked by Windows sign-in", "Windows + L recovery");
         }
         catch (Exception error) { Log.Error("Session switch handling failed", error); }
     }
@@ -212,10 +220,15 @@ public sealed class DesktopLockController : ILockController, IDisposable
     private void Publish(LockStatus status)
     {
         if (status == Status) return;
+        if (Status.Locked && !status.Locked)
+            try { PhoneMessage.Clear(_passwords.Store); } catch (Exception e) { Log.Error("Phone message not cleared", e); }
         Status = status;
         _ui.BeginInvoke(() => Native.KeepAwake(status.Locked));
         StatusChanged?.Invoke(status);
     }
+
+    private void Record(string kind, string text, string? detail = null) =>
+        ActivityLog.Record(_passwords.Store, kind, text, detail);
 
     private static void Close(Session session)
     {

@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sanezire.remotelock.protocol.ActivityEntry
 import com.sanezire.remotelock.protocol.Credential
 import com.sanezire.remotelock.protocol.Event
 import com.sanezire.remotelock.protocol.LaptopSettings
@@ -48,6 +49,11 @@ data class UiState(
     /** The laptop settings screen is open. */
     val showSettings: Boolean = false,
     val settings: LaptopSettings? = null,
+    /** The Activity screen is open; [activity] is null while it loads. */
+    val showActivity: Boolean = false,
+    val activity: List<ActivityEntry>? = null,
+    /** The lock screen message screen is open. */
+    val showNote: Boolean = false,
     /** Non-null while the call screen is open. */
     val call: CallState? = null,
 )
@@ -123,7 +129,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         repository.clear()
         mutable.update {
             it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null,
-                showSettings = false, settings = null)
+                showSettings = false, settings = null, showActivity = false, activity = null, showNote = false)
         }
     }
 
@@ -143,6 +149,27 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(showSettings = true, settings = null, message = null) }
         request("getSettings", null)
     }
+
+    /** Call only after the person has confirmed it's them. */
+    fun openActivity() {
+        mutable.update { it.copy(showActivity = true, activity = null, message = null) }
+        request("getActivity", null)
+    }
+
+    fun refreshActivity() = request("getActivity", null)
+
+    fun closeActivity() = mutable.update { it.copy(showActivity = false, activity = null, message = null) }
+
+    fun openNote() {
+        mutable.update { it.copy(showNote = true, message = null) }
+        request("getSettings", null)
+    }
+
+    fun closeNote() = mutable.update { it.copy(showNote = false, message = null) }
+
+    fun showNoteOnLaptop(text: String) = request("showMessage", text.trim())
+
+    fun clearNote() = request("clearMessage", null)
 
     // ---- Live view and talk ----
 
@@ -257,7 +284,15 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                                 it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
                             }
                         }
-                        is Event.Status -> mutable.update { it.copy(status = event.status) }
+                        is Event.Status -> {
+                            // Unlocking clears the lock screen message on the laptop.
+                            mutable.update {
+                                it.copy(status = event.status, settings = if (event.status.locked) it.settings
+                                    else it.settings?.copy(phoneMessage = null, phoneMessageAt = null))
+                            }
+                            if (mutable.value.showActivity) refreshActivity()
+                        }
+                        is Event.Activity -> mutable.update { it.copy(activity = event.entries) }
                         is Event.Result -> {
                             mutable.update { it.copy(busy = false, message = event.error) }
                             onCallEvent(event)

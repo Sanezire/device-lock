@@ -67,3 +67,4 @@ public sealed record ResultMessage(long Seq, bool Ok, string? Error, string Type
 public sealed record ErrorMessage(string Code, string Message, string Type = "error");
 public sealed record PongMessage(string Type = "pong");
 public sealed record SettingsMessage(long Seq, LaptopSettings Settings, string Type = "settings");
+public sealed record ActivityMessage(long Seq, IReadOnlyList<ActivityEntry> Entries, string Type = "activity");

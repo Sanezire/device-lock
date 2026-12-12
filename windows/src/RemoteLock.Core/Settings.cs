@@ -15,7 +15,8 @@ public static class SettingDefaults
 public sealed record LaptopSettings(
     string OwnerName, string Message, string Background, bool HasPicture,
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
-    bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null);
+    bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null,
+    string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null);
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -68,7 +69,9 @@ public sealed partial class StoreSettingsService(
         [],
         store.GetSetting(SettingKeys.CallEnabled) != "off",
         AutoLock.IdleMinutes(store),
-        AutoLock.DailyTime(store));
+        AutoLock.DailyTime(store),
+        Core.PhoneMessage.Read(store),
+        Core.PhoneMessage.Since(store));
 
     public string? Apply(SettingsChange change)
     {

@@ -1,0 +1,210 @@
+package com.sanezire.remotelock.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sanezire.remotelock.UiState
+import com.sanezire.remotelock.protocol.ActivityEntry
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** Back button, laptop name, title and stripe, shared by the full-screen pages. */
+@Composable
+private fun ColumnScope.PageTop(state: UiState, title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack) {
+            Text("‹ BACK", fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.5.sp, color = TextMain)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(state.laptop?.name?.uppercase() ?: "", fontFamily = Chakra, fontSize = 13.sp, letterSpacing = 1.5.sp, color = Muted, maxLines = 1)
+    }
+    Text(title, Modifier.padding(top = 8.dp), fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 36.sp, color = TextMain)
+    HazardStripe(Red.copy(alpha = 0.8f), Modifier.padding(top = 12.dp))
+    state.message?.let { Text(it, Modifier.padding(top = 12.dp), color = RedText, fontSize = 14.sp) }
+}
+
+@Composable
+private fun Loading(label: String) {
+    Row(Modifier.padding(top = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator(Modifier.size(20.dp), color = Red, strokeWidth = 2.dp)
+        Text(label, fontFamily = Chakra, letterSpacing = 2.sp, color = Muted)
+    }
+}
+
+private fun localTime(iso: String): OffsetDateTime? =
+    runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime() }.getOrNull()
+
+private val Clock = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun dayLabel(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> "TODAY"
+        today.minusDays(1) -> "YESTERDAY"
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)).uppercase()
+    }
+}
+
+/** The laptop's history: locks, unlocks, wrong passwords and live view, newest first. */
+@Composable
+fun ActivityScreen(state: UiState, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().hudGrid()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp)) {
+            PageTop(state, "Activity", onBack)
+            val entries = state.activity
+            when {
+                entries == null -> Loading("LOADING ACTIVITY")
+                entries.isEmpty() -> Text("Nothing has happened yet. Locks, unlocks and wrong passwords will show here.",
+                    Modifier.padding(top = 24.dp), color = Soft, fontSize = 15.sp, lineHeight = 22.sp)
+                else -> {
+                    val byDay = entries.groupBy { localTime(it.at)?.toLocalDate() }
+                    LazyColumn(Modifier.weight(1f)) {
+                        byDay.forEach { (day, rows) ->
+                            item(key = "day-$day") { DayHeading(day?.let(::dayLabel) ?: "EARLIER") }
+                            items(rows, key = { it.id }) { ActivityRow(it) }
+                        }
+                        item { Text("The laptop keeps the last 500 events.", Modifier.padding(vertical = 16.dp), color = Muted, fontSize = 13.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayHeading(label: String) {
+    Row(Modifier.padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(Red))
+        Text(label, Modifier.padding(start = 10.dp), fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+            letterSpacing = 3.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun ActivityRow(entry: ActivityEntry) {
+    val alarming = entry.kind == "failed" || entry.kind == "alert"
+    val title = if (entry.count > 1) "${entry.text}, ${entry.count} tries" else entry.text
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(if (alarming) Red.copy(alpha = 0.12f) else Color.Transparent)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val marker = Modifier.size(9.dp).rotate(45f)
+        when (entry.kind) {
+            "call" -> Box(marker.border(1.5.dp, Red))
+            "unlocked" -> Box(marker.background(TextMain))
+            "locked" -> Box(marker.background(Color(0xFF5B5B63)))
+            else -> Box(marker.background(Red))
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = TextMain)
+            entry.detail?.let { Text(it, Modifier.padding(top = 2.dp), color = Muted, fontSize = 13.sp) }
+        }
+        Text(localTime(entry.at)?.format(Clock) ?: "", color = Muted, fontSize = 13.sp)
+    }
+    HorizontalDivider(color = Line, thickness = 1.dp)
+}
+
+private const val NoteMax = 140
+
+/** Type a note and show it on the laptop's lock screen. */
+@Composable
+fun NoteScreen(state: UiState, onBack: () -> Unit, onShow: (String) -> Unit, onClear: () -> Unit) {
+    val showing = state.settings?.phoneMessage
+    var text by rememberSaveable(showing) { mutableStateOf(showing ?: "") }
+    val locked = state.status?.locked == true
+    Box(Modifier.fillMaxSize().hudGrid()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column { PageTop(state, "Lock screen message", onBack) }
+            Text("Shown on the laptop's lock screen until you clear it or the laptop unlocks.", color = Soft, fontSize = 15.sp, lineHeight = 22.sp)
+            Text("MESSAGE", fontFamily = Chakra, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted)
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.replace('\n', ' ').take(NoteMax) },
+                textStyle = TextStyle(color = TextMain, fontSize = 16.sp, lineHeight = 24.sp),
+                cursorBrush = SolidColor(Red),
+                modifier = Modifier.fillMaxWidth().height(150.dp).clip(Cut).background(Raised).padding(14.dp)
+                    .semantics { contentDescription = "Message, up to $NoteMax characters" },
+            )
+            Row {
+                Text("Up to $NoteMax characters", Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+                Text("${text.length} / $NoteMax", color = Muted, fontSize = 13.sp)
+            }
+            val since = state.settings?.phoneMessageAt?.let(::localTime)
+            when {
+                !locked -> Status("The laptop isn't locked. Lock it first to show a message.")
+                showing != null -> Status(if (since != null) "Showing on the laptop since ${since.format(Clock)}" else "Showing on the laptop")
+            }
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NoteButton("CLEAR", primary = false, enabled = showing != null, modifier = Modifier.weight(1f)) { onClear(); text = "" }
+                NoteButton("SHOW ON LAPTOP", primary = true, enabled = locked && text.isNotBlank() && text.trim() != showing,
+                    modifier = Modifier.weight(1f)) { onShow(text) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Status(text: String) {
+    Row(Modifier.fillMaxWidth().clip(Cut).background(Red.copy(alpha = 0.12f)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).rotate(45f).background(Red))
+        Text(text, Modifier.padding(start = 12.dp), color = Soft, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun NoteButton(label: String, primary: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 60.dp).clip(Cut)
+            .background(if (!enabled) Raised.copy(alpha = 0.05f) else if (primary) Red else Raised)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.5.sp,
+            color = if (enabled) Color.White else Muted)
+    }
+}

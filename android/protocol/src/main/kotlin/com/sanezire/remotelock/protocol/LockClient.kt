@@ -53,6 +53,10 @@ data class LaptopSettings(
     val autoLockMinutes: Int = 0,
     /** "HH:mm" daily lock time, or null. */
     val autoLockAt: String? = null,
+    /** The note showing on the lock screen, if any. */
+    val phoneMessage: String? = null,
+    /** When it was shown, ISO 8601. */
+    val phoneMessageAt: String? = null,
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -70,8 +74,20 @@ data class LaptopSettings(
                 o.optBoolean("call", true),
                 o.optInt("autoLockMinutes", 0),
                 if (o.has("autoLockAt") && !o.isNull("autoLockAt")) o.getString("autoLockAt") else null,
+                if (o.has("phoneMessage") && !o.isNull("phoneMessage")) o.getString("phoneMessage") else null,
+                if (o.has("phoneMessageAt") && !o.isNull("phoneMessageAt")) o.getString("phoneMessageAt") else null,
             )
         }
+    }
+}
+
+/** One line of the laptop's history. [kind] is locked, unlocked, failed, call or alert. */
+data class ActivityEntry(val id: Long, val at: String, val kind: String, val text: String, val detail: String?, val count: Int) {
+    companion object {
+        fun parse(o: JSONObject) = ActivityEntry(
+            o.getLong("id"), o.getString("at"), o.getString("kind"), o.getString("text"),
+            if (o.has("detail") && !o.isNull("detail")) o.getString("detail") else null, o.optInt("count", 1),
+        )
     }
 }
 
@@ -81,6 +97,7 @@ sealed interface Event {
     data class Status(val status: LockStatus) : Event
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
+    data class Activity(val seq: Long, val entries: List<ActivityEntry>) : Event
     data class CallAnswer(val seq: Long, val sdp: String) : Event
     /** JSON {candidate, sdpMid, sdpMLineIndex} from the laptop. */
     data class CallIce(val candidate: String) : Event
@@ -175,6 +192,10 @@ class LockClient(
             "callIce" -> onEvent(Event.CallIce(m.getString("candidate")))
             "callEnded" -> onEvent(Event.CallEnded(m.getString("reason")))
             "settings" -> onEvent(Event.Settings(m.getLong("seq"), LaptopSettings.parse(m.getJSONObject("settings"))))
+            "activity" -> {
+                val list = m.getJSONArray("entries")
+                onEvent(Event.Activity(m.getLong("seq"), (0 until list.length()).map { ActivityEntry.parse(list.getJSONObject(it)) }))
+            }
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }
     }

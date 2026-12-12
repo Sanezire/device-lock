@@ -97,7 +97,8 @@ public sealed class ClientSession(
     }
 
     private static readonly string[] Commands =
-        ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView"];
+        ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
+         "getActivity", "showMessage", "clearMessage"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -116,9 +117,27 @@ public sealed class ClientSession(
             {
                 case "lock":
                 case "unlock":
+                    var wasLocked = locks.Status.Locked;
                     var outcome = await (m.Command == "lock" ? locks.LockAsync()
                         : locks.UnlockAsync($"UNLOCKED FROM {Device.Name.ToUpperInvariant()}"));
+                    if (outcome.Ok && wasLocked != (m.Command == "lock"))
+                        ActivityLog.Record(store, m.Command == "lock" ? ActivityKinds.Locked : ActivityKinds.Unlocked,
+                            m.Command == "lock" ? "Locked from phone" : "Unlocked from phone", Device.Name);
                     await SendAsync(new ResultMessage(m.Seq, outcome.Ok, outcome.Error));
+                    break;
+                case "getActivity":
+                    await SendAsync(new ActivityMessage(m.Seq, store.ListActivity(ActivityLog.Keep)));
+                    break;
+                case "showMessage":
+                    var shown = locks.Status.Locked ? PhoneMessage.Show(store, m.Body)
+                        : "The laptop isn't locked. Lock it first to show a message.";
+                    await SendAsync(new ResultMessage(m.Seq, shown is null, shown));
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
+                    break;
+                case "clearMessage":
+                    PhoneMessage.Clear(store);
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));
                     break;
                 case "getSettings":
                     await SendAsync(new SettingsMessage(m.Seq, CurrentSettings()));

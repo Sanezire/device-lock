@@ -46,6 +46,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
             call.Close(null);
             throw new CallRefusedException("The laptop couldn't start the camera and microphone.");
         }
+        call.Live = true;
         lock (_gate) _call = call;
         _screen.Reset();
         _active.Set();
@@ -75,6 +76,12 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
 
     private void OnEnded(Call call)
     {
+        if (call.Live && Interlocked.Exchange(ref call.Recorded, 1) == 0)
+        {
+            var minutes = Math.Max(1, (int)Math.Round((DateTime.UtcNow - call.Started).TotalMinutes));
+            ActivityLog.Record(store, ActivityKinds.Call, $"Live view, {minutes} min",
+                call.UsedScreen ? "Camera, then screen" : "Camera");
+        }
         lock (_gate) if (_call == call) _call = null;
         bool idle;
         lock (_gate) idle = _call is null;
@@ -92,6 +99,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         if (call?.Peer != peer) return;
         var screen = view == "screen";
         call.SetView(screen);
+        if (screen) call.UsedScreen = true;
         if (screen) _screen.Set(); else _screen.Reset();
         ActiveChanged?.Invoke(true, screen);
         Log.Info($"Live view switched to the {view}");
@@ -110,6 +118,9 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
 
     private sealed class Call(ICallPeer peer, string deviceName, Action<Call> ended)
     {
+        public readonly DateTime Started = DateTime.UtcNow;
+        public bool UsedScreen, Live;
+        public int Recorded;
         // While the phone's voice is playing, the laptop sends silence instead of its microphone, so you don't
         // hear yourself echo back from the laptop's speakers (Windows has no built-in echo cancelling here).
         private static readonly TimeSpan EchoHold = TimeSpan.FromMilliseconds(300);
