@@ -65,6 +65,8 @@ data class UiState(
     val activity: List<ActivityEntry>? = null,
     /** The lock screen message screen is open. */
     val showNote: Boolean = false,
+    /** The alerts settings screen is open. */
+    val showAlerts: Boolean = false,
     /** Wrong-password photos fetched so far, by id (JPEG bytes). */
     val photos: Map<String, ByteArray> = emptyMap(),
     /** The photo being looked at, with its activity entry. */
@@ -103,6 +105,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     /** The app connects only while it is on screen. */
     fun onVisible() {
         visible = true
+        AlertService.sync(getApplication())
         runCatching {
             getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkWatch)
         }
@@ -164,6 +167,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         connectionJob?.cancel()
         repository.clear()
         QuickLink.clear(getApplication())
+        AlertService.sync(getApplication())
         mutable.update {
             it.copy(laptop = null, status = null, connection = Connection.Offline, busy = false, message = null,
                 showSettings = false, settings = null, showActivity = false, activity = null, showNote = false)
@@ -268,6 +272,9 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeNote() = mutable.update { it.copy(showNote = false, message = null) }
+
+    fun openAlerts() = mutable.update { it.copy(showAlerts = true, message = null) }
+    fun closeAlerts() = mutable.update { it.copy(showAlerts = false, message = null) }
 
     fun showNoteOnLaptop(text: String) = request("showMessage", text.trim())
 

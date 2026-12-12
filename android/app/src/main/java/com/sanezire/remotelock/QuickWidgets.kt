@@ -109,6 +109,7 @@ class QuickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val command = when (intent.action) { LOCK -> "lock"; REFRESH -> null; else -> return }
         val app = context.applicationContext
+        intent.getIntExtra(NOTIFICATION, 0).takeIf { it != 0 }?.let { androidx.core.app.NotificationManagerCompat.from(app).cancel(it) }
         if (command == "lock") QuickLink.setBusy(app, "LOCKING…")
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -119,6 +120,8 @@ class QuickReceiver : BroadcastReceiver() {
     companion object {
         const val LOCK = "com.sanezire.remotelock.LOCK"
         const val REFRESH = "com.sanezire.remotelock.REFRESH"
+        /** A notification to dismiss once the lock is sent (from an alert's "Lock it" button). */
+        const val NOTIFICATION = "notification"
 
         fun refreshInBackground(context: Context) =
             context.sendBroadcast(Intent(context, QuickReceiver::class.java).setAction(REFRESH))

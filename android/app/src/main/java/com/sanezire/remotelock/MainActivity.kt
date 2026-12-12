@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.sanezire.remotelock.ui.ActivityScreen
+import com.sanezire.remotelock.ui.AlertsScreen
 import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.NoteScreen
 import com.sanezire.remotelock.ui.PhotoScreen
@@ -68,6 +69,9 @@ class MainActivity : FragmentActivity() {
                         onStopControl = model::stopControl,
                         onInput = model::sendInput,
                     )
+                } else if (state.showAlerts && state.laptop != null) {
+                    BackHandler(onBack = model::closeAlerts)
+                    AlertsScreen(state = state, onBack = model::closeAlerts, onChange = ::changeAlert)
                 } else if (state.showActivity && state.laptop != null && state.viewingPhoto != null) {
                     BackHandler(onBack = { model.viewPhoto(null) })
                     PhotoScreen(state = state, onBack = { model.viewPhoto(null) }, onSave = model::savePhoto, onDelete = model::deletePhoto)
@@ -101,6 +105,7 @@ class MainActivity : FragmentActivity() {
                             confirmIdentity(title) { model.power(action) }
                         },
                         onWake = model::wake,
+                        onAlerts = model::openAlerts,
                     )
                 }
             }
@@ -115,6 +120,26 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) model.onHidden()
+    }
+
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) model.showMessage("Alerts need permission to show notifications. You can allow it in the phone's app settings.")
+    }
+
+    /** Alerts need the background connection, and (Android 13+) permission to notify. */
+    private fun changeAlert(key: String, on: Boolean) {
+        val prefs = AlertPrefs(this)
+        if (key == "background") {
+            prefs.background = on
+            if (!on) AlertPrefs.ALL.forEach { prefs.set(it, false) }
+        } else {
+            prefs.set(key, on)
+            if (on) prefs.background = true
+        }
+        if (on && android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        AlertService.sync(this)
     }
 
     private fun scan() {

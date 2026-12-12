@@ -238,6 +238,8 @@ public sealed class ClientSession(
 
     public Task SendCallEndedAsync(string reason) => SendAsync(new CallEndedMessage(reason));
 
+    public Task SendActivityAsync(ActivityEntry entry) => SendAsync(new ActivityAddedMessage(entry));
+
     public Task SendStatusAsync(LockStatus status) => SendAsync(new StatusMessage(status.Locked, status.WindowsLocked));
 
     public void Abort() => socket.Abort();

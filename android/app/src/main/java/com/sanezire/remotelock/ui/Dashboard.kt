@@ -53,7 +53,7 @@ import com.sanezire.remotelock.UiState
 @Composable
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
-    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit,
+    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
@@ -61,7 +61,7 @@ fun Dashboard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts)
         }
     }
 }
@@ -113,7 +113,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 @Composable
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
-    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit,
+    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -166,6 +166,7 @@ private fun Laptop(
     if (status?.locked == true && !status.windowsLocked) HudButton("MESSAGE ON LOCK SCREEN", enabled = true, primary = false, onClick = onNote)
     if (online) HudButton("ACTIVITY", enabled = true, primary = false, onClick = onActivity)
     if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
+    if (state.connection != Connection.Rejected) HudButton("ALERTS", enabled = true, primary = false, onClick = onAlerts)
 
     var confirming by remember { mutableStateOf(false) }
     TextButton(onClick = { confirming = true }, Modifier.fillMaxWidth()) {

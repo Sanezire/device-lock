@@ -388,6 +388,29 @@ await Test("wrong-password photos: fetched by the paired phone, deleted, ids che
     server.RemoveDevice(id);
 });
 
+await Test("new activity is pushed to connected phones", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    ActivityLog.Record(store, ActivityKinds.Alert, "Push test", "detail");
+    JsonElement pushed = default;
+    for (var i = 0; i < 5; i++)
+    {
+        pushed = await d.ReceiveAny();
+        if (pushed.GetProperty("type").GetString() == "activityAdded" &&
+            pushed.GetProperty("entry").GetProperty("text").GetString() == "Push test") break;
+    }
+    Check(pushed.GetProperty("type").GetString() == "activityAdded" &&
+          pushed.GetProperty("entry").GetProperty("text").GetString() == "Push test", "pushed");
+    server.RemoveDevice(id);
+});
+
 await Test("web pages cannot open the socket", async () =>
 {
     using var socket = phone.NewSocket();
@@ -418,7 +441,17 @@ sealed class Connection(ClientWebSocket socket) : IDisposable
     public Task Send(object message) => socket.SendAsync(
         JsonSerializer.SerializeToUtf8Bytes(message), WebSocketMessageType.Text, true, CancellationToken.None);
 
+    /// <summary>The next reply, skipping activity pushes (only the push test wants those).</summary>
     public async Task<JsonElement> Receive()
+    {
+        while (true)
+        {
+            var message = await ReceiveAny();
+            if (!message.TryGetProperty("type", out var type) || type.GetString() != "activityAdded") return message;
+        }
+    }
+
+    public async Task<JsonElement> ReceiveAny()
     {
         var buffer = new byte[8192];
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

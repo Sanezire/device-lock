@@ -116,6 +116,8 @@ sealed interface Event {
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
     data class Activity(val seq: Long, val entries: List<ActivityEntry>) : Event
+    /** Something new happened on the laptop (pushed as it happens, for alerts). */
+    data class ActivityAdded(val entry: ActivityEntry) : Event
     /** A wrong-password photo (JPEG) fetched from the laptop. */
     class Photo(val seq: Long, val id: String, val jpeg: ByteArray) : Event
     data class CallAnswer(val seq: Long, val sdp: String) : Event
@@ -219,6 +221,7 @@ class LockClient(
                 val list = m.getJSONArray("entries")
                 onEvent(Event.Activity(m.getLong("seq"), (0 until list.length()).map { ActivityEntry.parse(list.getJSONObject(it)) }))
             }
+            "activityAdded" -> onEvent(Event.ActivityAdded(ActivityEntry.parse(m.getJSONObject("entry"))))
             "photo" -> onEvent(Event.Photo(m.getLong("seq"), m.getString("id"), java.util.Base64.getDecoder().decode(m.getString("data"))))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))
         }

@@ -37,6 +37,18 @@ public sealed class SessionRegistry : IDisposable
         foreach (var session in _sessions.Keys) _ = SendSafely(session, status);
     }
 
+    /// <summary>Sends a new activity entry to every connected phone (for alerts).</summary>
+    public void BroadcastActivity(ActivityEntry entry)
+    {
+        foreach (var session in _sessions.Keys) _ = SendActivitySafely(session, entry);
+    }
+
+    private static async Task SendActivitySafely(ClientSession session, ActivityEntry entry)
+    {
+        try { await session.SendActivityAsync(entry); }
+        catch (Exception) { session.Abort(); }
+    }
+
     private static async Task SendSafely(ClientSession session, LockStatus status)
     {
         try { await session.SendStatusAsync(status); }

@@ -130,7 +130,34 @@ public sealed class RemoteLockServer : IAsyncDisposable
 
         await app.StartAsync(cancel);
         if (options.Port == 0) info.Port = new Uri(app.Urls.First()).Port;
-        return new RemoteLockServer(app, options.Store, options.Pairing, info);
+        var server = new RemoteLockServer(app, options.Store, options.Pairing, info);
+        // Entries are written by the lock screen process too, so watch the store rather than hooking writes.
+        _ = server.WatchActivityAsync(app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        return server;
+    }
+
+    /// <summary>How often new activity is checked for and pushed to phones.</summary>
+    public static TimeSpan ActivityPollInterval { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    private async Task WatchActivityAsync(CancellationToken stopping)
+    {
+        ActivityEntry? last = null;
+        try { last = _store.ListActivity(1).FirstOrDefault(); } catch (Exception) { }
+        while (!stopping.IsCancellationRequested)
+        {
+            try { await Task.Delay(ActivityPollInterval, stopping); }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                var latest = _store.ListActivity(1).FirstOrDefault();
+                // A new entry, or the latest one grew (another wrong password) or got its photo.
+                if (latest is null || latest == last) continue;
+                if (last is null || latest.Id != last.Id || latest.Count != last.Count || latest.Photo != last.Photo)
+                    Sessions.BroadcastActivity(latest);
+                last = latest;
+            }
+            catch (Exception) { /* store busy; next time */ }
+        }
     }
 
     /// <summary>Completes when the host is asked to stop (Ctrl+C or SIGTERM).</summary>
