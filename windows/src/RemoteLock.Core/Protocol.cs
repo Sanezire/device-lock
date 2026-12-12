@@ -61,7 +61,7 @@ public sealed record ClientMessage
 
 public sealed record ChallengeMessage(string Nonce, int V = Protocol.Version, string Type = "challenge");
 public sealed record ReadyMessage(string DeviceId, string LaptopName, bool Locked, bool WindowsLocked,
-    IReadOnlyList<string>? Hosts = null, string Type = "ready");
+    IReadOnlyList<string>? Hosts = null, IReadOnlyList<string>? Macs = null, string Type = "ready");
 public sealed record StatusMessage(bool Locked, bool WindowsLocked, string Type = "status");
 public sealed record ResultMessage(long Seq, bool Ok, string? Error, string Type = "result");
 public sealed record ErrorMessage(string Code, string Message, string Type = "error");

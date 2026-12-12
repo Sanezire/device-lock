@@ -153,6 +153,40 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showMessage(text: String) = mutable.update { it.copy(message = text) }
 
+    /** Call only after the person has confirmed it's them. "sleep", "restart" or "shutdown". */
+    fun power(action: String) {
+        val done = when (action) {
+            "sleep" -> "The laptop goes to sleep in 3 seconds."
+            "restart" -> "The laptop restarts in 15 seconds."
+            else -> "The laptop shuts down in 15 seconds."
+        }
+        val target = client
+        mutable.update { it.copy(message = null) }
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) { target?.send("power", action) }
+            mutable.update { it.copy(message = if (sent == null) "Not connected to the laptop." else done) }
+        }
+    }
+
+    /** Sends a wake-on-LAN packet, then tries to reconnect straight away instead of waiting. */
+    fun wake() {
+        val laptop = repository.load() ?: return
+        if (laptop.macs.isEmpty()) {
+            showMessage("Connect to the laptop once with this version of the app, then wake will work.")
+            return
+        }
+        if (!onWifi()) {
+            showMessage("Connect your phone to the same Wi-Fi as the laptop to wake it.")
+            return
+        }
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) { runCatching { WakeOnLan.send(laptop.macs, laptop.hosts) }.exceptionOrNull() }
+            showMessage(if (error != null) "Couldn't send the wake signal: ${error.message}"
+                else "Wake signal sent. Waiting for the laptop to come online… This can take up to a minute.")
+            if (visible) restart()
+        }
+    }
+
     /** Call only after the person has confirmed it's them. */
     fun openSettings() {
         mutable.update { it.copy(showSettings = true, settings = null, message = null) }
@@ -330,7 +364,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             wait = 1_000L
                             // Keep the address that worked, plus whatever the laptop reports now (e.g. a new Tailscale address).
                             val hosts = (listOf(host) + event.hosts + laptop.hosts).distinct().take(6)
-                            repository.save(laptop.copy(name = event.laptopName, hosts = hosts, port = port))
+                            repository.save(laptop.copy(name = event.laptopName, hosts = hosts, port = port,
+                                macs = event.macs.ifEmpty { laptop.macs }))
                             mutable.update {
                                 it.copy(laptop = repository.load(), connection = Connection.Online, status = event.status)
                             }

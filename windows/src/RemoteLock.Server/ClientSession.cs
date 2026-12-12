@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -44,7 +44,7 @@ public sealed class ClientSession(
             registry.Add(this);
             var status = locks.Status;
             await SendAsync(new ReadyMessage(Device.Id, info.LaptopName, status.Locked, status.WindowsLocked,
-                LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(4).ToList()));
+                LocalNetwork.Addresses().Select(a => a.Address.ToString()).Take(4).ToList(), LocalNetwork.WakeAddresses()));
             // The state may have changed between reading it and registering for pushes.
             if (locks.Status != status) await SendStatusAsync(locks.Status);
 
@@ -98,7 +98,7 @@ public sealed class ClientSession(
 
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
-         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop"];
+         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -175,6 +175,13 @@ public sealed class ClientSession(
                         : locks.Status.Locked || locks.Status.WindowsLocked ? "Unlock the laptop first; it can't be controlled while locked."
                         : calls.StartControl(this);
                     await SendAsync(new ResultMessage(m.Seq, controlError is null, controlError));
+                    break;
+                case "power":
+                    var powerError = power is null ? "This laptop can't be switched off from the phone."
+                        : m.Body is not { } action || !PowerActions.All.Contains(action) ? "Unknown power command."
+                        : power.Request(action, Device.Name);
+                    if (powerError is null) ActivityLog.Record(store, ActivityKinds.Alert, PowerActions.Activity(m.Body!), Device.Name);
+                    await SendAsync(new ResultMessage(m.Seq, powerError is null, powerError));
                     break;
                 case "controlStop":
                     calls?.StopControl(this);

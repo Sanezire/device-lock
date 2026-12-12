@@ -9,6 +9,8 @@ data class SavedLaptop(
     val port: Int,
     val fingerprint: String,
     val deviceId: String,
+    /** For waking it from sleep (wake-on-LAN). */
+    val macs: List<String> = emptyList(),
 )
 
 /** The one paired laptop. Nothing here is secret: the private key stays in the Keystore. */
@@ -24,6 +26,7 @@ class LaptopRepository(context: Context) {
             prefs.getInt("port", 0),
             prefs.getString("fingerprint", "")!!,
             prefs.getString("deviceId", "")!!,
+            prefs.getString("macs", "")!!.split(',').filter { it.isNotEmpty() },
         )
     }
 
@@ -35,6 +38,7 @@ class LaptopRepository(context: Context) {
             .putInt("port", laptop.port)
             .putString("fingerprint", laptop.fingerprint)
             .putString("deviceId", laptop.deviceId)
+            .putString("macs", laptop.macs.joinToString(","))
             .apply()
     }
 

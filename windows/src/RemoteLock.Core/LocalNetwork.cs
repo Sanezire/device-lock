@@ -35,6 +35,26 @@ public static class LocalNetwork
         return (routed.Count > 0 ? routed : found).OrderByDescending(a => a.Wireless).Concat(tailnet).ToList();
     }
 
+    /// <summary>
+    /// Hardware addresses of the laptop's real Ethernet and Wi-Fi adapters (connected or not), for waking it
+    /// with a wake-on-LAN packet. Virtual, VPN and Bluetooth adapters are left out.
+    /// </summary>
+    public static IReadOnlyList<string> WakeAddresses()
+    {
+        string[] skip = ["virtual", "hyper-v", "vmware", "virtualbox", "tap-", "tailscale", "wintun", "bluetooth", "loopback", "wan miniport"];
+        var found = new List<string>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.GigabitEthernet)) continue;
+            var description = (nic.Description + " " + nic.Name).ToLowerInvariant();
+            if (skip.Any(description.Contains)) continue;
+            var mac = nic.GetPhysicalAddress().GetAddressBytes();
+            if (mac.Length != 6 || mac.All(b => b == 0) || (mac[0] & 0x02) != 0) continue; // locally administered = virtual
+            found.Add(string.Join(":", mac.Select(b => b.ToString("X2"))));
+        }
+        return found.Distinct().Take(4).ToList();
+    }
+
     /// <summary>Tailscale's address range (shared CGNAT space, 100.64.0.0/10).</summary>
     public static bool IsTailnet(IPAddress address)
     {

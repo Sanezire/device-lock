@@ -120,6 +120,7 @@ public sealed class TrayHost : IDisposable
                 Store = Store, Locks = Locks, Protector = new DpapiProtector(),
                 Settings = PhoneSettings,
                 Calls = Calls,
+                Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;
         }

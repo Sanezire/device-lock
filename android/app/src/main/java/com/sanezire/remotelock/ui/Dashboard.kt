@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,7 @@ import com.sanezire.remotelock.UiState
 @Composable
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
-    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit,
+    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(
@@ -60,7 +61,7 @@ fun Dashboard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.laptop == null) Pairing(state, onScan)
-            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote)
+            else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake)
         }
     }
 }
@@ -112,7 +113,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 @Composable
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
-    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit,
+    onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -154,7 +155,14 @@ private fun Laptop(
         else -> HudButton("LOCK LAPTOP", enabled = status != null && !state.busy && !status.windowsLocked, primary = false, onClick = onLock)
     }
 
+    if (state.connection != Connection.Rejected && status == null && state.connection == Connection.Offline &&
+        laptop.macs.isNotEmpty()) {
+        HudButton("WAKE LAPTOP", enabled = true, primary = true, onClick = onWake)
+        Text("Wake works only on the same Wi-Fi as the laptop, with wake-on-LAN turned on. A sleeping laptop isn't on Tailscale.",
+            color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
     if (online) HudButton("LIVE VIEW AND TALK", enabled = true, primary = false, onClick = onLiveView)
+    if (online) PowerRow(laptop.name, onPower)
     if (status?.locked == true && !status.windowsLocked) HudButton("MESSAGE ON LOCK SCREEN", enabled = true, primary = false, onClick = onNote)
     if (online) HudButton("ACTIVITY", enabled = true, primary = false, onClick = onActivity)
     if (online) HudButton("LAPTOP SETTINGS", enabled = true, primary = false, onClick = onSettings)
@@ -192,5 +200,52 @@ private fun Emblem(look: Look, accent: Color) {
         ) {
             Canvas(Modifier.size(58.dp)) { padlock(if (filled) Color.White else accent, open = !look.locked) }
         }
+    }
+}
+
+private data class PowerChoice(val action: String, val label: String, val title: String, val body: String, val danger: Boolean)
+
+private fun powerChoices(name: String) = listOf(
+    PowerChoice("sleep", "SLEEP", "Put $name to sleep?",
+        "It goes to sleep in 3 seconds. Open apps stay open. Wake it from here if wake-on-LAN is set up, or with its power button.", false),
+    PowerChoice("restart", "RESTART", "Restart $name?",
+        "It restarts in 15 seconds. Open apps close and unsaved work is lost. Whoever is at the laptop sees a countdown.", false),
+    PowerChoice("shutdown", "SHUT DOWN", "Shut down $name?",
+        "It shuts down in 15 seconds. Open apps close and unsaved work is lost. Whoever is at the laptop sees a countdown. " +
+            "To turn it back on you'll need its power button.", true),
+)
+
+@Composable
+private fun PowerRow(name: String, onPower: (String) -> Unit) {
+    var confirming by remember { mutableStateOf<PowerChoice?>(null) }
+    Label("POWER", Muted)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        powerChoices(name).forEach { choice ->
+            Box(
+                Modifier.weight(1f).height(52.dp).clip(Cut).background(Raised)
+                    .clickable { confirming = choice },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(choice.label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp,
+                    color = if (choice.danger) RedText else TextMain)
+            }
+        }
+    }
+    confirming?.let { choice ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            shape = Cut,
+            containerColor = Panel,
+            title = { Text(choice.title, fontFamily = Chakra, fontWeight = FontWeight.Bold) },
+            text = { Text(choice.body, color = Soft) },
+            confirmButton = {
+                TextButton(onClick = { confirming = null; onPower(choice.action) }) {
+                    Text(choice.label, color = RedText, fontFamily = Chakra, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = null }) { Text("CANCEL", color = TextMain, fontFamily = Chakra, fontWeight = FontWeight.Bold) }
+            },
+        )
     }
 }

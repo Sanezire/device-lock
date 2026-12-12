@@ -126,9 +126,10 @@ await Test("mDNS recognises our queries and ignores junk", () => Sync(() =>
 var store = new MemoryStore();
 var locks = new SimulatedLockController(locked: true);
 var calls = new FakeCalls();
+var power = new FakePower();
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power,
 });
 var phone = new Phone(server);
 
@@ -329,6 +330,30 @@ await Test("activity history and the lock screen message", async () =>
     var entries = (await d.Receive()).GetProperty("entries").EnumerateArray().ToList();
     Check(entries[0].GetProperty("count").GetInt32() == 2 && entries[0].GetProperty("kind").GetString() == "failed", "grouped failures");
     Check(entries[1].GetProperty("text").GetString() == "Locked from phone" && entries[1].GetProperty("detail").GetString() == "Test phone", "lock recorded");
+    server.RemoveDevice(id);
+});
+
+await Test("power commands are signed and checked", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        var ready = await c.Receive();
+        id = ready.GetProperty("deviceId").GetString()!;
+        Check(ready.TryGetProperty("macs", out _), "wake addresses in ready");
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    await phone.Request(d, "power", 1, "explode");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && power.Requested.Count == 0, "unknown action accepted");
+    await phone.Request(d, "power", 2, "restart");
+    Check((await d.Receive()).GetProperty("ok").GetBoolean() && power.Requested.SequenceEqual(["restart"]), "restart");
+    Check(store.ListActivity(1)[0].Text == "Restarted from phone", "recorded");
+    // The body is covered by the signature.
+    await d.Send(new { type = "command", command = "power", seq = 3, body = "shutdown",
+        signature = phone.Sign(Protocol.RequestPayload(d.Nonce, 3, "power", "sleep")) });
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && power.Requested.Count == 1, "tampered power command");
     server.RemoveDevice(id);
 });
 

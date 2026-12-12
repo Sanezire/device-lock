@@ -92,6 +92,11 @@ class MainActivity : FragmentActivity() {
                         onLiveView = { confirmIdentity("Start live view") { withMicrophone(model::startCall) } },
                         onActivity = { confirmIdentity("See laptop activity", model::openActivity) },
                         onNote = model::openNote,
+                        onPower = { action ->
+                            val title = when (action) { "sleep" -> "Put the laptop to sleep"; "restart" -> "Restart the laptop"; else -> "Shut down the laptop" }
+                            confirmIdentity(title) { model.power(action) }
+                        },
+                        onWake = model::wake,
                     )
                 }
             }

@@ -99,7 +99,11 @@ data class ActivityEntry(val id: Long, val at: String, val kind: String, val tex
 
 sealed interface Event {
     /** [hosts] are the laptop's current addresses (Wi-Fi and Tailscale), when it sends them. */
-    data class Ready(val deviceId: String, val laptopName: String, val status: LockStatus, val hosts: List<String> = emptyList()) : Event
+    data class Ready(
+        val deviceId: String, val laptopName: String, val status: LockStatus, val hosts: List<String> = emptyList(),
+        /** Hardware addresses for waking the laptop with a wake-on-LAN packet. */
+        val macs: List<String> = emptyList(),
+    ) : Event
     data class Status(val status: LockStatus) : Event
     data class Result(val seq: Long, val ok: Boolean, val error: String?) : Event
     data class Settings(val seq: Long, val settings: LaptopSettings) : Event
@@ -183,10 +187,13 @@ class LockClient(
                     socket.send("{\"type\":\"ping\"}")
                 }
                 val hosts = m.optJSONArray("hosts")
+                val macs = m.optJSONArray("macs")
                 onEvent(
                     Event.Ready(
                         m.getString("deviceId"), m.getString("laptopName"), status(),
                         (0 until (hosts?.length() ?: 0)).map { hosts!!.getString(it) }.filter(PairingInfo::isLocalIpv4),
+                        (0 until (macs?.length() ?: 0)).map { macs!!.getString(it) }
+                            .filter { Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$").matches(it) },
                     ),
                 )
             }
