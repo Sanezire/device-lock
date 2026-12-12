@@ -56,6 +56,8 @@ data class CallState(
     /** The connection dropped; trying to pick the call up again until [reconnectUntil] (ms). */
     val reconnecting: Boolean = false,
     val reconnectUntil: Long = 0,
+    /** Another call has the phone's audio, so live view is picture only. */
+    val soundOff: Boolean = false,
 )
 
 data class UiState(
@@ -568,6 +570,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         override fun onDropped() = callDropped()
         override fun onLaptopLevel(level: Float) = mutable.update { it.copy(call = it.call?.copy(laptopLevel = level)) }
         override fun onControlMessage(message: JSONObject) = onControl(message)
+        override fun onSoundOff(off: Boolean) = mutable.update { it.copy(call = it.call?.copy(soundOff = off)) }
     })
 
     private fun onCallConnected() {
@@ -695,6 +698,11 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(call = it.call?.copy(editing = editing, typingInto = label))
             }
         }
+    }
+
+    fun soundOn() {
+        val controller = call ?: return
+        if (!controller.trySoundOn()) showMessage("Another call still has the phone's audio. End it first.")
     }
 
     fun toggleSpeaker() {

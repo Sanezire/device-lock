@@ -84,6 +84,7 @@ fun CallScreen(
     state: UiState, controller: CallController?, onEnd: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
     onView: (screen: Boolean) -> Unit, onControl: () -> Unit, onStopControl: () -> Unit, onInput: (JSONObject) -> Unit,
     onSendMessage: (text: String, keep: Boolean, sound: Boolean) -> Unit,
+    onSoundOn: () -> Unit = {},
 ) {
     val call = state.call ?: return
     var composing by rememberSaveable { mutableStateOf(false) }
@@ -142,6 +143,7 @@ fun CallScreen(
                 }
             }
 
+            if (call.soundOff) SoundOffNote(onSoundOn)
             if (controlling) ZoomBar(zoom, Modifier.fillMaxWidth())
             Video(controller, call.connected, call.screen, controlling, call.reconnecting, call.reconnectUntil, onInput,
                 Modifier.fillMaxWidth().weight(1f), zoom)
@@ -387,6 +389,17 @@ private fun FullscreenControl(
             if (composing) Box(Modifier.fillMaxWidth(0.8f)) { composer(true) }
             else ControlKeys(call.editing, call.typingInto, onInput, compact = true)
         }
+    }
+}
+
+/** Another call has the phone's audio: say so, and offer to take it back once that call ends. */
+@Composable
+private fun SoundOffNote(onSoundOn: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(Cut).background(Color(0xFF1A0507)).border(1.dp, Color(0x73E8102A), Cut).padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("You're in another call, so live view has no sound. End that call, then turn sound on.",
+            Modifier.weight(1f).padding(end = 8.dp), color = Soft, fontSize = 13.sp, lineHeight = 18.sp)
+        SmallAction("SOUND ON", primary = true, onClick = onSoundOn)
     }
 }
 

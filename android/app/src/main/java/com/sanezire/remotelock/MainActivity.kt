@@ -97,6 +97,7 @@ class MainActivity : FragmentActivity() {
                         onStopControl = model::stopControl,
                         onInput = model::sendInput,
                         onSendMessage = model::sendMessage,
+                        onSoundOn = model::soundOn,
                     )
                 } else if (state.showAlerts && state.laptop != null) {
                     BackHandler(onBack = model::closeAlerts)

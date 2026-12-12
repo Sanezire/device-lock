@@ -41,6 +41,8 @@ class CallController(
         /** The connection dropped after it was working (network change, Wi-Fi hiccup). */
         fun onDropped() {}
         fun onLaptopLevel(level: Float)
+        /** [off] when another call (Messenger, a phone call…) has the phone's audio, so live view has no sound. */
+        fun onSoundOff(off: Boolean) {}
         /** A message from the laptop on the control link (started, stopped, focus). */
         fun onControlMessage(message: JSONObject) {}
     }
@@ -58,6 +60,23 @@ class CallController(
     private var answered = false
     private val pending = mutableListOf<IceCandidate>()
     private var previousMode = AudioManager.MODE_NORMAL
+    private val adm: JavaAudioDeviceModule
+    /** Another app's call has the audio: ours stays silent and leaves the phone's audio settings alone. */
+    private var soundOff = false
+    private var ownsAudio = false
+    private var userMuted = false
+    private var speakerOn = true
+    private val focusRequest = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setOnAudioFocusChangeListener({ change ->
+            when (change) {
+                // Another call started (or a phone call came in): step aside instead of fighting over the speaker.
+                AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (!closed) { releaseAudio(); setSoundOff(true) }
+            }
+        }, Handler(Looper.getMainLooper()))
+        .build()
     private var closed = false
     private var control: DataChannel? = null
     private var wasConnected = false
@@ -67,7 +86,7 @@ class CallController(
 
     init {
         ensureInitialized(context)
-        val adm = JavaAudioDeviceModule.builder(context)
+        adm = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
             .createAudioDeviceModule()
@@ -76,16 +95,59 @@ class CallController(
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .createPeerConnectionFactory()
-        adm.release()
     }
 
-    fun start() {
+    /** True while another app (or the phone itself) is in a call. */
+    private fun otherCallActive() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+
+    /**
+     * Takes the phone's audio for live view, unless another call has it. Forcing call mode and the loudspeaker in the
+     * middle of someone else's call moved that call onto the loudspeaker and made it howl.
+     */
+    private fun takeAudio(): Boolean {
+        if (ownsAudio) return true
+        if (otherCallActive()) return false
+        if (audio.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
         @Suppress("DEPRECATION")
         run {
             previousMode = audio.mode
             audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            audio.isSpeakerphoneOn = true
+            audio.isSpeakerphoneOn = speakerOn
         }
+        ownsAudio = true
+        return true
+    }
+
+    /** Hands the phone's audio back exactly as it was. */
+    private fun releaseAudio() {
+        if (!ownsAudio) return
+        ownsAudio = false
+        @Suppress("DEPRECATION")
+        run {
+            audio.isSpeakerphoneOn = false
+            audio.mode = previousMode
+        }
+        audio.abandonAudioFocusRequest(focusRequest)
+    }
+
+    private fun setSoundOff(off: Boolean) {
+        soundOff = off
+        adm.setSpeakerMute(off)
+        adm.setMicrophoneMute(off)
+        mic?.setEnabled(!userMuted && !off)
+        main.post { if (!closed) listener.onSoundOff(off) }
+    }
+
+    /** After the other call ends: returns false if it's still going. */
+    fun trySoundOn(): Boolean {
+        if (closed) return false
+        if (!takeAudio()) return false
+        setSoundOff(false)
+        return true
+    }
+
+    fun start() {
+        val sound = takeAudio()
         val config = PeerConnection.RTCConfiguration(emptyList()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
@@ -94,6 +156,7 @@ class CallController(
         pc = connection
         micSource = factory.createAudioSource(MediaConstraints())
         mic = factory.createAudioTrack("mic", micSource).also { connection.addTrack(it, listOf("phone")) }
+        setSoundOff(!sound)
         // The control link for remote control: reliable and in order. It only carries input once the laptop has
         // accepted a signed "controlStart"; until then the laptop ignores anything sent on it.
         control = connection.createDataChannel("control", DataChannel.Init().apply { ordered = true })?.also { channel ->
@@ -167,10 +230,17 @@ class CallController(
         if (sink === renderer) setRenderer(null)
     }
 
-    fun setMuted(muted: Boolean) { mic?.setEnabled(!muted) }
+    fun setMuted(muted: Boolean) {
+        userMuted = muted
+        mic?.setEnabled(!muted && !soundOff)
+    }
 
     @Suppress("DEPRECATION")
-    fun setSpeaker(on: Boolean) { audio.isSpeakerphoneOn = on }
+    fun setSpeaker(on: Boolean) {
+        speakerOn = on
+        // Only while live view has the audio; never switch another call's speaker.
+        if (ownsAudio) audio.isSpeakerphoneOn = on
+    }
 
     fun close() {
         if (closed) return
@@ -184,12 +254,9 @@ class CallController(
         pc = null
         micSource?.dispose()
         factory.dispose()
+        adm.release()
         egl.release()
-        @Suppress("DEPRECATION")
-        run {
-            audio.isSpeakerphoneOn = false
-            audio.mode = previousMode
-        }
+        releaseAudio()
     }
 
     private fun sendOffer() {
