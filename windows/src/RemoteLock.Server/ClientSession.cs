@@ -98,7 +98,7 @@ public sealed class ClientSession(
 
     private static readonly string[] Commands =
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
-         "getActivity", "showMessage", "clearMessage"];
+         "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -169,6 +169,16 @@ public sealed class ClientSession(
                     break;
                 case "callView":
                     if (m.Body is "camera" or "screen") calls?.SetView(this, m.Body);
+                    break;
+                case "controlStart":
+                    var controlError = calls is null ? "Remote control isn't available on this laptop."
+                        : locks.Status.Locked || locks.Status.WindowsLocked ? "Unlock the laptop first; it can't be controlled while locked."
+                        : calls.StartControl(this);
+                    await SendAsync(new ResultMessage(m.Seq, controlError is null, controlError));
+                    break;
+                case "controlStop":
+                    calls?.StopControl(this);
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
                     break;
                 case "callEnd":
                     calls?.End(this, "Ended from the phone.");

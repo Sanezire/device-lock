@@ -39,6 +39,8 @@ class CallController(
         fun onConnected()
         fun onFailed(reason: String)
         fun onLaptopLevel(level: Float)
+        /** A message from the laptop on the control link (started, stopped, focus). */
+        fun onControlMessage(message: JSONObject) {}
     }
 
     val egl: EglBase = EglBase.create()
@@ -55,6 +57,7 @@ class CallController(
     private val pending = mutableListOf<IceCandidate>()
     private var previousMode = AudioManager.MODE_NORMAL
     private var closed = false
+    private var control: DataChannel? = null
 
     init {
         ensureInitialized(context)
@@ -85,6 +88,19 @@ class CallController(
         pc = connection
         micSource = factory.createAudioSource(MediaConstraints())
         mic = factory.createAudioTrack("mic", micSource).also { connection.addTrack(it, listOf("phone")) }
+        // The control link for remote control: reliable and in order. It only carries input once the laptop has
+        // accepted a signed "controlStart"; until then the laptop ignores anything sent on it.
+        control = connection.createDataChannel("control", DataChannel.Init().apply { ordered = true })?.also { channel ->
+            channel.registerObserver(object : DataChannel.Observer {
+                override fun onBufferedAmountChange(previous: Long) {}
+                override fun onStateChange() {}
+                override fun onMessage(buffer: DataChannel.Buffer) {
+                    val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                    val message = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return
+                    main.post { if (!closed) listener.onControlMessage(message) }
+                }
+            })
+        }
         // Receive the laptop's camera; never send ours.
         connection.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
@@ -130,6 +146,13 @@ class CallController(
         renderer?.let { video?.addSink(it) }
     }
 
+    /** Sends one input message to the laptop. Dropped if the link isn't open. */
+    fun sendControl(message: JSONObject) {
+        val channel = control ?: return
+        if (channel.state() != DataChannel.State.OPEN) return
+        channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(message.toString().toByteArray(Charsets.UTF_8)), false))
+    }
+
     fun setMuted(muted: Boolean) { mic?.setEnabled(!muted) }
 
     @Suppress("DEPRECATION")
@@ -140,6 +163,9 @@ class CallController(
         closed = true
         main.removeCallbacksAndMessages(null)
         setRenderer(null)
+        control?.unregisterObserver()
+        control?.dispose()
+        control = null
         pc?.dispose()
         pc = null
         micSource?.dispose()

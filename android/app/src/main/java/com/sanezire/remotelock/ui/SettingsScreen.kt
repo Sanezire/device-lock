@@ -131,6 +131,17 @@ private fun Settings(s: LaptopSettings, onChange: (JSONObject) -> Unit, onRemove
     Section("SYSTEM")
     s.startWithWindows?.let { on -> SwitchSetting("Start with Windows", on) { onChange(JSONObject().put("startWithWindows", it)) } }
     SwitchSetting("Live view from the phone", s.call) { onChange(JSONObject().put("call", it)) }
+    SwitchSetting("Remote control from screen view", s.control) { onChange(JSONObject().put("control", it)) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text("Live view indicator corner", color = TextMain, fontSize = 16.sp)
+        Text("The chip the laptop shows while you watch or control. It can't be hidden.", color = Muted, fontSize = 13.sp)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("top-left" to "↖", "top-right" to "↗", "bottom-left" to "↙", "bottom-right" to "↘").forEach { (value, label) ->
+                Segment(label, s.indicatorCorner == value) { onChange(JSONObject().put("indicatorCorner", value)) }
+            }
+        }
+    }
+    Divider()
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Text("Network", color = TextMain, fontSize = 16.sp)
         Text(s.network.ifEmpty { "No network details." }, Modifier.padding(top = 4.dp), color = Muted, fontSize = 14.sp)

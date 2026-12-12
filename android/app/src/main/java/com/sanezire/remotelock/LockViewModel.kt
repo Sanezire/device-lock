@@ -36,6 +36,14 @@ data class CallState(
     val laptopLevel: Float = 0f,
     /** Viewing the laptop's screen instead of its camera. */
     val screen: Boolean = false,
+    /** Remote control is on: taps and typing go to the laptop. */
+    val controlling: Boolean = false,
+    /** Asked the laptop to start control, waiting for it to agree. */
+    val controlStarting: Boolean = false,
+    /** A text field has focus on the laptop. */
+    val editing: Boolean = false,
+    /** "Address bar in Google Chrome", when known. */
+    val typingInto: String? = null,
 )
 
 data class UiState(
@@ -194,6 +202,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
             }
             override fun onFailed(reason: String) = endCall(reason)
             override fun onLaptopLevel(level: Float) = mutable.update { it.copy(call = it.call?.copy(laptopLevel = level)) }
+            override fun onControlMessage(message: JSONObject) = onControl(message)
         }).also { it.start() }
     }
 
@@ -215,7 +224,46 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
         val current = mutable.value.call ?: return
         if (current.screen == screen) return
         request("callView", if (screen) "screen" else "camera")
-        mutable.update { it.copy(call = it.call?.copy(screen = screen)) }
+        mutable.update {
+            it.copy(call = it.call?.copy(screen = screen, controlling = false, controlStarting = false, editing = false, typingInto = null))
+        }
+    }
+
+    // ---- Remote control ----
+
+    /** Call only after the person has confirmed it's them. */
+    fun startControl() {
+        if (mutable.value.call?.screen != true) return
+        mutable.update { it.copy(call = it.call?.copy(controlStarting = true), message = null) }
+        request("controlStart", null)
+    }
+
+    fun stopControl() {
+        request("controlStop", null)
+        mutable.update { it.copy(call = it.call?.copy(controlling = false, controlStarting = false, editing = false, typingInto = null)) }
+    }
+
+    /** One input message for the laptop (move, click, wheel, text, key). */
+    fun sendInput(message: JSONObject) {
+        if (mutable.value.call?.controlling == true) call?.sendControl(message)
+    }
+
+    private fun onControl(message: JSONObject) {
+        when (message.optString("t")) {
+            "started" -> mutable.update { it.copy(call = it.call?.copy(controlling = true, controlStarting = false)) }
+            "stopped" -> mutable.update {
+                val reason = if (message.isNull("reason")) null else message.optString("reason").ifBlank { null }
+                it.copy(call = it.call?.copy(controlling = false, controlStarting = false, editing = false, typingInto = null),
+                    message = reason ?: it.message)
+            }
+            "focus" -> mutable.update {
+                val editing = message.optBoolean("edit")
+                val field = message.optString("field").ifBlank { null }
+                val app = message.optString("app").ifBlank { null }
+                val label = if (!editing) null else listOfNotNull(field, app?.let { "in $it" }).joinToString(" ").ifBlank { null }
+                it.copy(call = it.call?.copy(editing = editing, typingInto = label))
+            }
+        }
     }
 
     fun toggleSpeaker() {
@@ -231,6 +279,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
             is Event.CallEnded -> endCall(event.reason, tellLaptop = false)
             is Event.Result -> if (call != null && !event.ok && mutable.value.call?.connected == false) {
                 endCall(event.error ?: "The laptop couldn't start live view.", tellLaptop = false)
+            } else if (!event.ok && mutable.value.call?.controlStarting == true) {
+                mutable.update { it.copy(call = it.call?.copy(controlStarting = false)) }
             }
             else -> {}
         }

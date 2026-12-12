@@ -9,6 +9,10 @@ public static class SettingDefaults
     public const string Background = "#060607";
     public static readonly string[] Backgrounds = ["#060607", "#3B0710", "#1E1E24"];
     public static readonly int[] IdleChoices = [0, 5, 10, 15, 30];
+    public static readonly string[] Corners = ["top-right", "top-left", "bottom-right", "bottom-left"];
+
+    public static string Corner(IStore store) =>
+        store.GetSetting(SettingKeys.IndicatorCorner) is { } c && Corners.Contains(c) ? c : Corners[0];
 }
 
 /// <summary>The settings a paired phone can see and change. Password and pairing stay laptop-only.</summary>
@@ -16,7 +20,8 @@ public sealed record LaptopSettings(
     string OwnerName, string Message, string Background, bool HasPicture,
     bool Intro, bool Outro, bool Sound, bool? StartWithWindows, string Network, IReadOnlyList<PhoneView> Phones,
     bool Call = true, int AutoLockMinutes = 0, string? AutoLockAt = null,
-    string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null);
+    string? PhoneMessage = null, DateTimeOffset? PhoneMessageAt = null,
+    bool Control = true, string IndicatorCorner = "top-right");
 
 public sealed record PhoneView(string Id, string Name, bool Online, DateTimeOffset? LastSeen, bool You);
 
@@ -32,6 +37,10 @@ public sealed record SettingsChange
     public bool? Sound { get; init; }
     public bool? StartWithWindows { get; init; }
     public bool? Call { get; init; }
+    /// <summary>Remote control of the mouse and keyboard from the phone's screen view.</summary>
+    public bool? Control { get; init; }
+    /// <summary>Where the "being viewed / controlled" chip sits on the laptop's screen.</summary>
+    public string? IndicatorCorner { get; init; }
     /// <summary>0 turns idle locking off.</summary>
     public int? AutoLockMinutes { get; init; }
     /// <summary>"HH:mm", or "" to turn the daily lock off.</summary>
@@ -71,7 +80,9 @@ public sealed partial class StoreSettingsService(
         AutoLock.IdleMinutes(store),
         AutoLock.DailyTime(store),
         Core.PhoneMessage.Read(store),
-        Core.PhoneMessage.Since(store));
+        Core.PhoneMessage.Since(store),
+        store.GetSetting(SettingKeys.ControlEnabled) != "off",
+        SettingDefaults.Corner(store));
 
     public string? Apply(SettingsChange change)
     {
@@ -103,6 +114,12 @@ public sealed partial class StoreSettingsService(
             if (at.Length > 0 && !AutoLock.IsTime(at)) return "Enter the time as HH:mm, for example 22:30.";
             store.SetSetting(SettingKeys.AutoLockAt, at.Length == 0 ? null : at);
         }
+        if (change.IndicatorCorner is { } corner)
+        {
+            if (!SettingDefaults.Corners.Contains(corner)) return "Choose a corner of the screen.";
+            store.SetSetting(SettingKeys.IndicatorCorner, corner == SettingDefaults.Corners[0] ? null : corner);
+        }
+        if (change.Control is { } control) store.SetSetting(SettingKeys.ControlEnabled, control ? null : "off");
         if (change.Call is { } call) store.SetSetting(SettingKeys.CallEnabled, call ? null : "off");
         if (change.ClearPicture == true) store.SetSetting(SettingKeys.BackgroundImage, null);
         if (change.Intro is { } intro) store.SetSetting(SettingKeys.IntroEnabled, intro ? null : "off");

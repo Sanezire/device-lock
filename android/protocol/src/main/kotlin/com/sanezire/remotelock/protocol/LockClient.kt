@@ -57,6 +57,10 @@ data class LaptopSettings(
     val phoneMessage: String? = null,
     /** When it was shown, ISO 8601. */
     val phoneMessageAt: String? = null,
+    /** Remote control from live view's screen mode is allowed. */
+    val control: Boolean = true,
+    /** Where the laptop shows its live view indicator. */
+    val indicatorCorner: String = "top-right",
 ) {
     companion object {
         fun parse(o: JSONObject): LaptopSettings {
@@ -76,6 +80,8 @@ data class LaptopSettings(
                 if (o.has("autoLockAt") && !o.isNull("autoLockAt")) o.getString("autoLockAt") else null,
                 if (o.has("phoneMessage") && !o.isNull("phoneMessage")) o.getString("phoneMessage") else null,
                 if (o.has("phoneMessageAt") && !o.isNull("phoneMessageAt")) o.getString("phoneMessageAt") else null,
+                o.optBoolean("control", true),
+                o.optString("indicatorCorner", "top-right"),
             )
         }
     }

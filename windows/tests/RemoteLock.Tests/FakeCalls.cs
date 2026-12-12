@@ -20,4 +20,12 @@ sealed class FakeCalls : ICallService
     public void End(ICallPeer peer, string reason) { if (peer == Peer) Ended = reason; }
     public string View = "camera";
     public void SetView(ICallPeer peer, string view) { if (peer == Peer) View = view; }
+    public bool Controlling;
+    public string? StartControl(ICallPeer peer)
+    {
+        if (peer != Peer || View != "screen") return "Switch to the screen view first.";
+        Controlling = true;
+        return null;
+    }
+    public void StopControl(ICallPeer peer) { if (peer == Peer) Controlling = false; }
 }

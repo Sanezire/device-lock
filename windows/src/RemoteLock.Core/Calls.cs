@@ -13,6 +13,12 @@ public interface ICallService
     void End(ICallPeer peer, string reason);
     /// <summary>"camera" or "screen".</summary>
     void SetView(ICallPeer peer, string view);
+    /// <summary>
+    /// Lets the phone's input (sent over the call's encrypted data channel) move the mouse and type, while it is
+    /// viewing the screen and the laptop is unlocked. Returns an error to show, or null.
+    /// </summary>
+    string? StartControl(ICallPeer peer);
+    void StopControl(ICallPeer peer);
 }
 
 /// <summary>The phone end of a call, as seen by the laptop.</summary>

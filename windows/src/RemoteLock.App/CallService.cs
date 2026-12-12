@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using RemoteLock.Core;
 using SIPSorcery.Media;
@@ -24,8 +25,13 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
     private readonly EventWaitHandle _screen = new(false, EventResetMode.ManualReset, ScreenEventName);
     private Call? _call;
 
-    /// <summary>Raised from a background thread: (call active, viewing the screen).</summary>
-    public event Action<bool, bool>? ActiveChanged;
+    /// <summary>Raised from a background thread: (call active, viewing the screen, being controlled).</summary>
+    public event Action<bool, bool, bool>? ActiveChanged;
+
+    /// <summary>True when input may be sent: the laptop is unlocked and the normal desktop is showing.</summary>
+    public Func<bool> CanControl { get; set; } = () => false;
+
+    private const int ControlFramesPerSecond = 18;
 
     public async Task<string> StartAsync(string offerSdp, string deviceName, ICallPeer peer)
     {
@@ -36,7 +42,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         lock (_gate) { previous = _call; _call = null; }
         previous?.Close("Another phone started a call.");
 
-        var call = new Call(peer, deviceName, OnEnded);
+        var call = new Call(peer, deviceName, OnEnded, () => CanControl(), OnControlStopped);
         string answer;
         try { answer = await call.AnswerAsync(offerSdp); }
         catch (CallRefusedException) { call.Close(null); throw; }
@@ -50,7 +56,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         lock (_gate) _call = call;
         _screen.Reset();
         _active.Set();
-        ActiveChanged?.Invoke(true, false);
+        ActiveChanged?.Invoke(true, false, false);
         Log.Info($"Live view started by {deviceName}");
         return answer;
     }
@@ -88,7 +94,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         if (!idle) return;
         _active.Reset();
         _screen.Reset();
-        ActiveChanged?.Invoke(false, false);
+        ActiveChanged?.Invoke(false, false, false);
         Log.Info("Live view ended");
     }
 
@@ -98,11 +104,51 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         lock (_gate) call = _call;
         if (call?.Peer != peer) return;
         var screen = view == "screen";
+        if (!screen) call.StopControl("Control stops on the camera view.");
         call.SetView(screen);
         if (screen) call.UsedScreen = true;
         if (screen) _screen.Set(); else _screen.Reset();
-        ActiveChanged?.Invoke(true, screen);
+        ActiveChanged?.Invoke(true, screen, false);
         Log.Info($"Live view switched to the {view}");
+    }
+
+    public string? StartControl(ICallPeer peer)
+    {
+        Call? call;
+        lock (_gate) call = _call;
+        if (call?.Peer != peer) return "Start live view first.";
+        if (store.GetSetting(SettingKeys.ControlEnabled) == "off") return "Remote control is turned off in the laptop's settings.";
+        if (!call.ShowingScreen) return "Switch to the screen view first.";
+        if (!CanControl()) return "Unlock the laptop first; it can't be controlled while locked.";
+        if (!call.StartControl(ControlFramesPerSecond)) return "The control link to the phone isn't ready yet. Try again in a moment.";
+        ActiveChanged?.Invoke(true, true, true);
+        Log.Info($"Remote control started by {call.DeviceName}");
+        return null;
+    }
+
+    public void StopControl(ICallPeer peer)
+    {
+        Call? call;
+        lock (_gate) call = _call;
+        if (call?.Peer == peer) call.StopControl(null);
+    }
+
+    /// <summary>Ends remote control for any phone, for example when the laptop locks.</summary>
+    public void StopControlAll(string reason)
+    {
+        Call? call;
+        lock (_gate) call = _call;
+        call?.StopControl(reason);
+    }
+
+    private void OnControlStopped(Call call, TimeSpan length)
+    {
+        var minutes = Math.Max(1, (int)Math.Round(length.TotalMinutes));
+        ActivityLog.Record(store, ActivityKinds.Call, $"Controlled from phone, {minutes} min", call.DeviceName);
+        Log.Info("Remote control ended");
+        bool live;
+        lock (_gate) live = _call == call;
+        if (live) ActiveChanged?.Invoke(true, call.ShowingScreen, false);
     }
 
     public void Dispose()
@@ -116,8 +162,80 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         _screen.Dispose();
     }
 
-    private sealed class Call(ICallPeer peer, string deviceName, Action<Call> ended)
+    private sealed class Call(ICallPeer peer, string deviceName, Action<Call> ended, Func<bool> canControl,
+        Action<Call, TimeSpan> controlStopped)
     {
+        public string DeviceName => deviceName;
+        public bool ShowingScreen => _showScreen;
+
+        // ---- Remote control: input arrives on the call's encrypted data channel ----
+        private RTCDataChannel? _channel;
+        private readonly RemoteInput _input = new();
+        private FocusWatcher? _focus;
+        private volatile bool _controlling;
+        private DateTime _controlSince;
+        private readonly Lock _controlGate = new();
+
+        public bool StartControl(int fps)
+        {
+            lock (_controlGate)
+            {
+                if (_controlling) return true;
+                if (_channel is not { readyState: RTCDataChannelState.open } || _screenSource is null) return false;
+                _controlling = true;
+                _controlSince = DateTime.UtcNow;
+                _screenSource.FramesPerSecond = fps;
+                _focus = new FocusWatcher();
+                _focus.Changed += (editable, field, app) =>
+                    SendControl(new { t = "focus", edit = editable, field, app });
+                _focus.Start();
+            }
+            SendControl(new { t = "started" });
+            return true;
+        }
+
+        /// <param name="reason">Shown on the phone; null when the phone asked for it.</param>
+        public void StopControl(string? reason)
+        {
+            TimeSpan length;
+            lock (_controlGate)
+            {
+                if (!_controlling) return;
+                _controlling = false;
+                _input.ReleaseAll();
+                _focus?.Dispose();
+                _focus = null;
+                if (_screenSource is not null) _screenSource.FramesPerSecond = 8;
+                length = DateTime.UtcNow - _controlSince;
+            }
+            SendControl(new { t = "stopped", reason });
+            controlStopped(this, length);
+        }
+
+        private void OnControlMessage(RTCDataChannel channel, DataChannelPayloadProtocols protocol, byte[] data)
+        {
+            if (!_controlling) return; // input before a signed controlStart is ignored
+            if (!canControl())
+            {
+                StopControl("The laptop locked, so control stopped.");
+                return;
+            }
+            lock (_controlGate)
+            {
+                if (_controlling) _input.Apply(Encoding.UTF8.GetString(data));
+            }
+        }
+
+        private void SendControl(object message)
+        {
+            try
+            {
+                if (_channel is { readyState: RTCDataChannelState.open } channel)
+                    channel.send(JsonSerializer.Serialize(message));
+            }
+            catch (Exception e) { Log.Error("Sending to the phone's control link failed", e); }
+        }
+
         public readonly DateTime Started = DateTime.UtcNow;
         public bool UsedScreen, Live;
         public int Recorded;
@@ -163,6 +281,12 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
                 _audio.SetAudioSinkFormat(formats.First());
             };
             _pc.OnRtpPacketReceived += OnRtp;
+            _pc.ondatachannel += channel =>
+            {
+                if (channel.label != "control") return;
+                _channel = channel;
+                channel.onmessage += OnControlMessage;
+            };
             _pc.onicecandidate += candidate =>
             {
                 if (candidate is not null) _ = Peer.SendIceCandidateAsync(candidate.toJSON());
@@ -263,6 +387,7 @@ public sealed class CallService(IStore store) : ICallService, IDisposable
         public void Close(string? reason)
         {
             if (Interlocked.Exchange(ref _closed, 1) == 1) return;
+            StopControl(null);
             if (reason is not null) _ = Peer.SendCallEndedAsync(reason);
             try { _screenSource?.Dispose(); } catch (Exception e) { Log.Error("Screen capture close failed", e); }
             try { _video?.CloseVideo().Wait(2000); } catch (Exception e) { Log.Error("Camera close failed", e); }

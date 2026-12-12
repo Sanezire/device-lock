@@ -26,9 +26,16 @@ public partial class CallBanner : UserControl
     /// <summary>True while the phone is viewing this screen rather than the camera.</summary>
     public bool Screen { set { _screen = value; Update(); } }
 
+    private bool _controlling;
+
+    /// <summary>True while the phone is using the mouse and keyboard.</summary>
+    public bool Controlling { set { _controlling = value; Update(); } }
+
     private void Update()
     {
-        Headline.Text = _screen ? $"{_owner} can see this screen and hear you" : $"{_owner} can see and hear you";
-        Detail.Text = _screen ? "This screen and the microphone are being shared." : "This laptop's camera and microphone are live.";
+        Headline.Text = _controlling ? $"{_owner} is controlling this laptop"
+            : _screen ? $"{_owner} can see this screen and hear you" : $"{_owner} can see and hear you";
+        Detail.Text = _controlling ? "The mouse and keyboard are being used from a phone. The screen and microphone are shared."
+            : _screen ? "This screen and the microphone are being shared." : "This laptop's camera and microphone are live.";
     }
 }

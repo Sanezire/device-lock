@@ -141,6 +141,24 @@
                         <TextBlock Text="Live view from the phone" VerticalAlignment="Center" />
                     </DockPanel>
                 </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <CheckBox x:Name="ControlSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnIntroChanged" AutomationProperties.Name="Remote control from the phone" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Remote control from the phone" />
+                            <TextBlock Text="Mouse and keyboard from live view's screen mode, only while unlocked." Style="{StaticResource Note}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource RowLine}">
+                    <DockPanel Style="{StaticResource Row}">
+                        <StackPanel x:Name="CornerChoices" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Live view indicator" />
+                            <TextBlock Text="Corner for the chip shown while you watch or control." Style="{StaticResource Note}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <Border Style="{StaticResource RowLine}" Padding="14,10">
                     <StackPanel>
                         <TextBlock Text="Network" />

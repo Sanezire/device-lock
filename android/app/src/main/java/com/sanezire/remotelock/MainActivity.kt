@@ -63,6 +63,9 @@ class MainActivity : FragmentActivity() {
                         onMute = model::toggleMute,
                         onSpeaker = model::toggleSpeaker,
                         onView = model::showScreen,
+                        onControl = { confirmIdentity("Control the laptop", model::startControl) },
+                        onStopControl = model::stopControl,
+                        onInput = model::sendInput,
                     )
                 } else if (state.showActivity && state.laptop != null) {
                     BackHandler(onBack = model::closeActivity)

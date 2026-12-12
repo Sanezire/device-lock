@@ -89,6 +89,9 @@ await Test("auto-lock: idle threshold and once-a-day time", () => Sync(() =>
     var settings = new StoreSettingsService(s);
     Check(settings.Apply(new SettingsChange { AutoLockMinutes = 7 }) is not null, "bad minutes accepted");
     Check(settings.Apply(new SettingsChange { AutoLockAt = "25:00" }) is not null, "bad time accepted");
+    Check(settings.Apply(new SettingsChange { IndicatorCorner = "middle" }) is not null, "bad corner accepted");
+    Check(settings.Apply(new SettingsChange { IndicatorCorner = "bottom-left", Control = false }) is null &&
+          settings.Read() is { IndicatorCorner: "bottom-left", Control: false }, "corner and control");
     Check(settings.Apply(new SettingsChange { AutoLockMinutes = 15, AutoLockAt = "" }) is null && settings.Read() is { AutoLockMinutes: 15, AutoLockAt: null }, "apply");
 }));
 
@@ -266,7 +269,19 @@ await Test("live view signalling: offer, answer, candidates both ways, end", asy
         for (var i = 0; i < 50 && calls.View != "screen"; i++) await Task.Delay(20);
         Check(calls.View == "screen", "switch to screen");
 
-        await phone.Request(d, "callEnd", 5, null);
+        await locks.UnlockAsync();
+        await d.Receive(); // status
+        await phone.Request(d, "controlStart", 5, null);
+        Check((await d.Receive()).GetProperty("ok").GetBoolean() && calls.Controlling, "control starts in screen view");
+        await phone.Request(d, "controlStop", 6, null);
+        await d.Receive();
+        Check(!calls.Controlling, "control stops");
+        await locks.LockAsync();
+        await d.Receive(); // status
+        await phone.Request(d, "controlStart", 7, null);
+        Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && !calls.Controlling, "no control while locked");
+
+        await phone.Request(d, "callEnd", 8, null);
         for (var i = 0; i < 50 && calls.Ended is null; i++) await Task.Delay(20);
         Check(calls.Ended is not null, "end");
         calls.Ended = null;

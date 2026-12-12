@@ -58,6 +58,8 @@ public partial class SettingsWindow : Window
         IntroSwitch.IsChecked = look.Intro;
         OutroSwitch.IsChecked = look.Outro;
         CallSwitch.IsChecked = _store.GetSetting(SettingKeys.CallEnabled) != "off";
+        ControlSwitch.IsChecked = _store.GetSetting(SettingKeys.ControlEnabled) != "off";
+        BuildCornerChoices();
         SoundSwitch.IsChecked = look.Sound;
         if (_host is not null) RunAtSignIn.IsChecked = Startup.IsEnabled;
         BuildSwatches();
@@ -221,6 +223,28 @@ public partial class SettingsWindow : Window
         _store.SetSetting(SettingKeys.IntroSound, SoundSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.OutroEnabled, OutroSwitch.IsChecked == true ? null : "off");
         _store.SetSetting(SettingKeys.CallEnabled, CallSwitch.IsChecked == true ? null : "off");
+        _store.SetSetting(SettingKeys.ControlEnabled, ControlSwitch.IsChecked == true ? null : "off");
+    }
+
+    private static readonly (string Value, string Label, string Name)[] CornerLabels =
+        [("top-left", "↖", "Top left"), ("top-right", "↗", "Top right"), ("bottom-left", "↙", "Bottom left"), ("bottom-right", "↘", "Bottom right")];
+
+    private void BuildCornerChoices()
+    {
+        CornerChoices.Children.Clear();
+        var current = SettingDefaults.Corner(_store);
+        foreach (var (value, label, name) in CornerLabels)
+        {
+            var choice = new Button { Content = label, MinWidth = 44, Margin = new Thickness(4, 0, 0, 0) };
+            AutomationProperties.SetName(choice, $"Indicator in the {name.ToLowerInvariant()} corner");
+            if (value == current) choice.SetResourceReference(StyleProperty, "RedButton");
+            choice.Click += (_, _) =>
+            {
+                _store.SetSetting(SettingKeys.IndicatorCorner, value == SettingDefaults.Corners[0] ? null : value);
+                BuildCornerChoices();
+            };
+            CornerChoices.Children.Add(choice);
+        }
     }
 
     private void OnChoosePicture(object sender, RoutedEventArgs e)

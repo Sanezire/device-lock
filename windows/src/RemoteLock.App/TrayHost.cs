@@ -24,7 +24,11 @@ public sealed class TrayHost : IDisposable
         PhoneSettings = new StoreSettingsService(Store, () => Startup.IsEnabled, Startup.Set, NetworkSummary);
         PhoneSettings.Changed += RaiseChanged;
         Calls = new CallService(Store);
-        Calls.ActiveChanged += (active, screen) => _app.Dispatcher.BeginInvoke(() => ShowCallBanner(active, screen));
+        Calls.ActiveChanged += (active, screen, controlling) =>
+            _app.Dispatcher.BeginInvoke(() => ShowCallBanner(active, screen, controlling));
+        // Input from the phone only ever reaches the normal, unlocked desktop.
+        Calls.CanControl = () => !Locks.Status.Locked && !Locks.Status.WindowsLocked &&
+                                 Native.InputDesktopName() == Native.DefaultDesktop;
     }
 
     public CallService Calls { get; }
@@ -45,13 +49,20 @@ public sealed class TrayHost : IDisposable
     }
     private CallBannerWindow? _banner;
 
-    private void ShowCallBanner(bool active, bool screen)
+    private void ShowCallBanner(bool active, bool screen, bool controlling)
     {
-        _banner?.Close();
-        _banner = null;
-        if (!active) return;
-        _banner = new CallBannerWindow(LockAppearance.Load(Store).Owner, screen);
-        _banner.Show();
+        if (!active)
+        {
+            _banner?.Close();
+            _banner = null;
+            return;
+        }
+        if (_banner is null)
+        {
+            _banner = new CallBannerWindow(Store, LockAppearance.Load(Store).Owner, screen, controlling);
+            _banner.Show();
+        }
+        else _banner.Update(screen, controlling);
     }
 
     /// <summary>What a paired phone can see and change. Password and pairing stay on the laptop.</summary>
@@ -96,6 +107,7 @@ public sealed class TrayHost : IDisposable
         Locks.StatusChanged += status =>
         {
             RaiseChanged();
+            if (status.Locked || status.WindowsLocked) Calls.StopControlAll("The laptop locked, so control stopped.");
             // Locking closes settings, so unlocking from the phone doesn't leave them open.
             if (status.Locked) _app.Dispatcher.BeginInvoke(() => _settings?.Close());
         };

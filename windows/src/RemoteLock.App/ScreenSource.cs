@@ -12,7 +12,8 @@ namespace RemoteLock.App;
 /// </summary>
 public sealed class ScreenSource : IDisposable
 {
-    public const int FramesPerSecond = 8;
+    /// <summary>8 normally; faster while the phone is controlling the laptop, so it doesn't feel laggy.</summary>
+    public int FramesPerSecond { get; set; } = 8;
     private const int MaxWidth = 1280;
     private const uint DesktopReadAll = 0x02000000; // MAXIMUM_ALLOWED
 
@@ -48,12 +49,12 @@ public sealed class ScreenSource : IDisposable
     private void Run()
     {
         var attached = IntPtr.Zero;
-        var interval = TimeSpan.FromSeconds(1.0 / FramesPerSecond);
         try
         {
             while (_running)
             {
                 var started = DateTime.UtcNow;
+                var interval = TimeSpan.FromSeconds(1.0 / Math.Clamp(FramesPerSecond, 1, 30));
                 // Follow the input desktop: the normal desktop, or the lock screen's private one. Windows' own
                 // secure screens can't be opened; those frames are simply skipped.
                 var input = OpenInputDesktop(0, false, DesktopReadAll);
@@ -102,7 +103,7 @@ public sealed class ScreenSource : IDisposable
         finally { frame.UnlockBits(data); }
 
         var encoded = _encoder.EncodeVideo(width, height, bgra, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP8);
-        if (encoded is { Length: > 0 }) _send(90000 / FramesPerSecond, encoded);
+        if (encoded is { Length: > 0 }) _send((uint)(90000 / Math.Clamp(FramesPerSecond, 1, 30)), encoded);
     }
 
     public void Dispose()
