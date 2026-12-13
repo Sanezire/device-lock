@@ -312,11 +312,12 @@ private enum class TileIcon { Live, Shot, Find, Message, Files, Media, Power, Fi
 /** Battery, network, time on and disk: four small readouts in the status panel. */
 @Composable
 private fun StatsGrid(stats: com.sanezire.remotelock.protocol.LaptopStats) {
-    val low = stats.battery != null && stats.battery < 20 && !stats.charging
+    val level = stats.battery
+    val low = level != null && level < 20 && !stats.charging
     val battery = when {
-        stats.battery == null -> if (stats.charging) "Plugged in" else "No battery"
-        stats.charging -> "${stats.battery}% ⚡ charging"
-        else -> "${stats.battery}%"
+        level == null -> if (stats.charging) "Plugged in" else "No battery"
+        stats.charging -> "$level% ⚡ charging"
+        else -> "$level%"
     }
     val up = stats.uptimeSeconds
     val on = when {
