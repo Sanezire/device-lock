@@ -125,6 +125,14 @@ data class MediaInfo(
     }
 }
 
+/** Battery (null without one), network name, seconds since start, and free/total bytes on the system drive. */
+data class LaptopStats(
+    val battery: Int?, val charging: Boolean, val network: String?, val uptimeSeconds: Long, val diskFree: Long?, val diskTotal: Long?,
+)
+
+/** A file or folder in the laptop's Downloads, Desktop or Documents. */
+data class RemoteFile(val name: String, val folder: Boolean, val size: Long, val modified: String)
+
 sealed interface Event {
     /** [hosts] are the laptop's current addresses (Wi-Fi and Tailscale), when it sends them. */
     data class Ready(
@@ -148,6 +156,12 @@ sealed interface Event {
     data class Alarm(val ringing: Boolean, val since: String?) : Event
     /** [cover] is a JPEG, sent only when it changed. */
     class Media(val seq: Long, val media: MediaInfo, val cover: ByteArray?) : Event
+    data class Stats(val seq: Long, val stats: LaptopStats) : Event
+    class Screenshot(val seq: Long, val jpeg: ByteArray, val width: Int, val height: Int, val at: String) : Event
+    data class FileList(val seq: Long, val root: String, val path: String, val entries: List<RemoteFile>, val more: Boolean) : Event
+    data class FileDown(val seq: Long, val id: String, val name: String, val size: Long) : Event
+    class FileData(val id: String, val offset: Long, val data: ByteArray) : Event
+    data class FileDone(val id: String, val sha256: String) : Event
     data class FileAck(val id: String, val received: Long) : Event
     data class FileError(val id: String, val error: String) : Event
     /** The laptop refused this phone; retrying will not help. */
@@ -264,6 +278,27 @@ class LockClient(
                 val cover = if (o.isNull("cover")) null else runCatching { java.util.Base64.getDecoder().decode(o.getString("cover")) }.getOrNull()
                 onEvent(Event.Media(m.getLong("seq"), MediaInfo.parse(o), cover))
             }
+            "stats" -> {
+                val o = m.getJSONObject("stats")
+                fun long(name: String) = if (o.isNull(name)) null else o.optLong(name)
+                onEvent(Event.Stats(m.getLong("seq"), LaptopStats(
+                    if (o.isNull("battery")) null else o.optInt("battery"), o.optBoolean("charging"),
+                    if (o.isNull("network")) null else o.optString("network"), o.optLong("uptimeSeconds"), long("diskFree"), long("diskTotal"),
+                )))
+            }
+            "screenshot" -> onEvent(Event.Screenshot(m.getLong("seq"), java.util.Base64.getDecoder().decode(m.getString("jpeg")),
+                m.getInt("width"), m.getInt("height"), m.optString("at")))
+            "fileList" -> {
+                val list = m.getJSONArray("entries")
+                val entries = (0 until list.length()).map { i ->
+                    val e = list.getJSONObject(i)
+                    RemoteFile(e.getString("name"), e.optBoolean("folder"), e.optLong("size"), e.optString("modified"))
+                }
+                onEvent(Event.FileList(m.getLong("seq"), m.getString("root"), m.optString("path"), entries, m.optBoolean("more")))
+            }
+            "fileDown" -> onEvent(Event.FileDown(m.getLong("seq"), m.getString("id"), m.getString("name"), m.getLong("size")))
+            "fileData" -> onEvent(Event.FileData(m.getString("id"), m.getLong("offset"), java.util.Base64.getDecoder().decode(m.getString("data"))))
+            "fileDone" -> onEvent(Event.FileDone(m.getString("id"), m.getString("sha256")))
             "fileAck" -> onEvent(Event.FileAck(m.getString("id"), m.getLong("received")))
             "fileError" -> onEvent(Event.FileError(m.getString("id"), m.getString("error")))
             "error" -> onEvent(Event.Rejected(m.getString("code"), m.getString("message")))

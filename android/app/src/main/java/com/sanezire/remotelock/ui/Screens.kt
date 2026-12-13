@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.border
@@ -142,6 +148,7 @@ private fun ActivityRow(entry: ActivityEntry, photo: ByteArray?, onPhoto: (Activ
             "locked" -> Box(marker.background(Color(0xFF5B5B63)))
             "message" -> Box(marker.border(1.5.dp, TextMain))
             "file" -> Box(marker.border(1.5.dp, Soft))
+            "screenshot" -> Box(marker.border(1.5.dp, Red))
             else -> Box(marker.background(Red))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -305,6 +312,7 @@ fun PhotoScreen(state: UiState, onBack: () -> Unit, onSave: (String) -> Unit, on
 fun FilesScreen(
     state: UiState, onBack: () -> Unit, onAdd: () -> Unit, onRemove: (android.net.Uri) -> Unit,
     onSend: () -> Unit, onCancel: () -> Unit,
+    onTab: (Int) -> Unit = {}, onBrowse: (String, String) -> Unit = { _, _ -> }, onDownload: (com.sanezire.remotelock.protocol.RemoteFile) -> Unit = {},
 ) {
     val files = state.outgoing
     val sending = state.sendingFiles
@@ -314,7 +322,17 @@ fun FilesScreen(
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column { PageTop(state, "Send files", onBack) }
+            Column { PageTop(state, "Files", onBack) }
+            Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("SEND TO LAPTOP", "FROM LAPTOP").forEachIndexed { i, label ->
+                    val on = state.filesTab == i
+                    Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(Cut).background(if (on) Red else Color.Transparent)
+                        .selectable(on, role = Role.Tab) { onTab(i) }, contentAlignment = Alignment.Center) {
+                        Text(label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp, color = if (on) Color.White else Muted)
+                    }
+                }
+            }
+            if (state.filesTab == 1) { RemoteFiles(state, onBrowse, onDownload); return@Column }
             Row(Modifier.fillMaxWidth().clip(Cut).background(Raised).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).rotate(45f).background(TextMain))
                 Text("Saved to the laptop's Downloads folder", Modifier.padding(start = 12.dp), color = Soft, fontSize = 14.sp)
@@ -485,4 +503,122 @@ private fun MediaButton(symbol: String, label: String, primary: Boolean, big: Bo
             .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Text(symbol, color = if (enabled) Color.White else Muted, fontSize = if (big) 24.sp else 18.sp) }
+}
+
+
+/** Downloads, Desktop or Documents on the laptop: tap a folder to open it, a file to save it on the phone. */
+@Composable
+private fun ColumnScope.RemoteFiles(
+    state: UiState, onBrowse: (String, String) -> Unit, onDownload: (com.sanezire.remotelock.protocol.RemoteFile) -> Unit,
+) {
+    val folder = state.remote ?: return
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("downloads" to "DOWNLOADS", "desktop" to "DESKTOP", "documents" to "DOCUMENTS").forEach { (root, label) ->
+            val on = folder.root == root
+            Box(Modifier.clip(Cut).background(if (on) TextMain else Raised).selectable(on, role = Role.Tab) { onBrowse(root, "") }
+                .padding(horizontal = 12.dp, vertical = 9.dp)) {
+                Text(label, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp, color = if (on) Void else Soft)
+            }
+        }
+    }
+    val rootName = folder.root.replaceFirstChar { it.uppercase() }
+    Text(if (folder.path.isEmpty()) rootName else "$rootName › ${folder.path.replace("/", " › ")}", color = Muted, fontSize = 13.sp,
+        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    LazyColumn(Modifier.weight(1f)) {
+        if (folder.path.isNotEmpty()) item {
+            RemoteRow("‹ Up", "Back to the folder above", folder = true, right = null) { onBrowse(folder.root, folder.path.substringBeforeLast('/', "")) }
+        }
+        val entries = folder.entries
+        when {
+            folder.error != null -> item { Text(folder.error, Modifier.padding(vertical = 12.dp), color = RedText, fontSize = 14.sp) }
+            entries == null -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Red) } }
+            entries.isEmpty() -> item { Text("This folder is empty.", Modifier.padding(vertical = 12.dp), color = Muted, fontSize = 14.sp) }
+            else -> items(entries, key = { it.name }) { file ->
+                val key = "${folder.root}/${if (folder.path.isEmpty()) file.name else "${folder.path}/${file.name}"}"
+                val d = state.downloads[key]
+                val right: Pair<String, Color>? = when {
+                    file.folder -> null
+                    d == null -> null
+                    d.saved -> "SAVED" to TextMain
+                    d.error != null -> "FAILED" to RedText
+                    d.size > 0 -> "${(d.received * 100 / d.size).coerceIn(0, 100)}%" to RedText
+                    else -> "…" to RedText
+                }
+                val meta = if (file.folder) "Folder" else listOf(fileSize(file.size), modifiedText(file.modified)).filter { it.isNotEmpty() }.joinToString(" · ")
+                Column {
+                    RemoteRow(file.name, d?.error ?: meta, file.folder, right) {
+                        if (file.folder) onBrowse(folder.root, if (folder.path.isEmpty()) file.name else "${folder.path}/${file.name}")
+                        else if (d == null || d.saved || d.error != null) onDownload(file)
+                    }
+                }
+            }
+        }
+        if (folder.more) item { Text("Showing the first 500.", Modifier.padding(vertical = 8.dp), color = Muted, fontSize = 13.sp) }
+    }
+    state.message?.let { Text(it, color = RedText, fontSize = 14.sp) }
+    Text("Tap a file to save it in the phone's Downloads › Iraac's Lock. Up to 500 MB each.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+}
+
+@Composable
+private fun RemoteRow(name: String, meta: String, folder: Boolean, right: Pair<String, Color>?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).drawBehind {
+            drawLine(Color(0x0FFFFFFF), androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1f)
+        }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(width = 26.dp, height = 22.dp).border(1.5.dp, if (folder) Soft else Muted, Cut))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(name, color = TextMain, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (meta.isNotEmpty()) Text(meta, color = if (meta.startsWith("The ") || meta.startsWith("Lost") || meta.startsWith("Part")) RedText else Muted,
+                fontSize = 12.sp, maxLines = 1)
+        }
+        right?.let { (text, color) -> Text(text, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp, color = color) }
+    }
+}
+
+private fun modifiedText(iso: String): String = runCatching {
+    val time = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+    val today = java.time.LocalDate.now()
+    when (time.toLocalDate()) {
+        today -> "Today ${time.toLocalTime().withNano(0).toString().take(5)}"
+        today.minusDays(1) -> "Yesterday"
+        else -> time.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+    }
+}.getOrDefault("")
+
+/** One full-size picture of the laptop's screens: zoom, save, share, or take another. */
+@Composable
+fun ScreenshotScreen(state: UiState, onBack: () -> Unit, onAgain: () -> Unit, onSave: () -> Unit, onShare: () -> Unit) {
+    val shot = state.shot ?: return
+    val image = remember(shot.jpeg) { shot.jpeg?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    var scale by remember(shot.jpeg) { mutableStateOf(1f) }
+    var pan by remember(shot.jpeg) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (image != null) Image(image, contentDescription = "Screenshot of the laptop", contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().pointerInput(shot.jpeg) {
+                detectTransformGestures { _, move, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, 6f)
+                    pan = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else pan + move
+                }
+            }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y })
+        else if (shot.loading) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Red)
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("‹ BACK", Modifier.clickable(onClick = onBack).padding(vertical = 8.dp), fontFamily = Chakra, fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp, letterSpacing = 1.5.sp, color = TextMain)
+                Spacer(Modifier.weight(1f))
+                if (image != null) Text("${shot.width} × ${shot.height}", color = Muted, fontSize = 12.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            if (image != null && scale == 1f) Text("Pinch to zoom", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp), color = Muted, fontSize = 12.sp)
+            state.message?.let { Text(it, Modifier.padding(bottom = 10.dp), color = if (shot.savedUri != null) Soft else RedText, fontSize = 14.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NoteButton("AGAIN", primary = false, enabled = !shot.loading, modifier = Modifier.weight(1f), onClick = onAgain)
+                NoteButton("SHARE", primary = false, enabled = image != null, modifier = Modifier.weight(1f), onClick = onShare)
+                NoteButton(if (shot.savedUri != null) "SAVED" else "SAVE", primary = true, enabled = image != null && shot.savedUri == null,
+                    modifier = Modifier.weight(1f), onClick = onSave)
+            }
+        }
+    }
 }

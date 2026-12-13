@@ -83,7 +83,7 @@ import com.sanezire.remotelock.UiState
 fun Dashboard(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit, onScreenshot: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().hudGrid()) {
         Column(Modifier.fillMaxSize()) {
@@ -94,7 +94,7 @@ fun Dashboard(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (state.laptop == null) Pairing(state, onScan)
-                else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm, onMedia)
+                else Laptop(state, onScan, onUnlock, onLock, onForget, onSettings, onLiveView, onActivity, onNote, onPower, onWake, onAlerts, onFiles, onFind, onStopAlarm, onMedia, onScreenshot)
             }
             if (state.laptop != null && state.connection != Connection.Rejected)
                 BottomBar(enabled = state.connection == Connection.Online, onActivity, onAlerts, onSettings)
@@ -151,7 +151,7 @@ private data class Look(val headline: String, val detail: String, val locked: Bo
 private fun Laptop(
     state: UiState, onScan: () -> Unit, onUnlock: () -> Unit, onLock: () -> Unit, onForget: () -> Unit, onSettings: () -> Unit,
     onLiveView: () -> Unit, onActivity: () -> Unit, onNote: () -> Unit, onPower: (String) -> Unit, onWake: () -> Unit, onAlerts: () -> Unit,
-    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit,
+    onFiles: () -> Unit, onFind: () -> Unit, onStopAlarm: () -> Unit, onMedia: () -> Unit, onScreenshot: () -> Unit,
 ) {
     val laptop = state.laptop ?: return
     val online = state.connection == Connection.Online
@@ -186,7 +186,7 @@ private fun Laptop(
         }
     }
 
-    StatusPanel(look) {
+    StatusPanel(look, if (online) state.stats else null, onPower = if (online) ({ powerOpen = true }) else null) {
         when {
             state.connection == Connection.Rejected -> HudButton(if (state.pairing) "LINKING…" else "SCAN QR CODE", enabled = !state.pairing, primary = true, onClick = onScan)
             status?.locked == true && !status.windowsLocked -> HoldButton("HOLD TO UNLOCK", enabled = !state.busy, onDone = onUnlock)
@@ -204,11 +204,11 @@ private fun Laptop(
         val media = state.media
         val tiles = listOf(
             Tile(TileIcon.Live, "Live view", "Camera, screen, talk", onLiveView),
+            Tile(TileIcon.Shot, "Screenshot", "One picture, now", onScreenshot),
             Tile(TileIcon.Find, "Find laptop", if (state.alarmRinging) "Ringing now" else "Loud alarm", onFind, active = state.alarmRinging),
             Tile(TileIcon.Message, "Message", if (locked) "On its lock screen" else "On its screen", onNote),
-            Tile(TileIcon.Files, "Send files", "To Downloads", onFiles),
+            Tile(TileIcon.Files, "Files", "Send or get", onFiles),
             Tile(TileIcon.Media, "Media", if (media?.title != null) "${media.app ?: "Playing"} · ${media.volume}%" else "Play, pause, volume", onMedia),
-            Tile(TileIcon.Power, "Power", "Sleep, restart, off", { powerOpen = true }),
         )
         tiles.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { TileBox(it, Modifier.weight(1f)) } }
@@ -238,7 +238,7 @@ private fun Laptop(
 
 /** The state in big type, with the one action that matters under it. */
 @Composable
-private fun StatusPanel(look: Look, action: @Composable () -> Unit) {
+private fun StatusPanel(look: Look, stats: com.sanezire.remotelock.protocol.LaptopStats?, onPower: (() -> Unit)?, action: @Composable () -> Unit) {
     val glow by rememberInfiniteTransition(label = "glow").animateFloat(
         0.22f, 0.4f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "glow",
     )
@@ -255,10 +255,18 @@ private fun StatusPanel(look: Look, action: @Composable () -> Unit) {
         }
         if (look.alarming) HazardStripe(Red.copy(alpha = 0.85f), Modifier.align(Alignment.TopStart).fillMaxWidth())
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("RIGHT NOW", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 2.5.sp,
-                color = if (look.alarming) RedText else Muted, modifier = Modifier.padding(top = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("RIGHT NOW", fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 2.5.sp,
+                    color = if (look.alarming) RedText else Muted, modifier = Modifier.padding(top = 4.dp).weight(1f))
+                if (onPower != null) Box(
+                    Modifier.size(44.dp, 40.dp).clip(Cut).background(Color(0x14FFFFFF)).clickable(onClickLabel = "Power", onClick = onPower)
+                        .semantics { contentDescription = "Power: sleep, restart, shut down or wake" },
+                    contentAlignment = Alignment.Center,
+                ) { Canvas(Modifier.size(18.dp)) { drawIcon(TileIcon.Power, TextMain) } }
+            }
             Text(look.headline, fontFamily = Chakra, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 46.sp, color = TextMain, maxLines = 1)
             Text(look.detail, color = Soft, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(end = 40.dp))
+            if (stats != null) StatsGrid(stats)
             Spacer(Modifier.height(8.dp))
             action()
         }
@@ -299,7 +307,44 @@ private fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit) {
     }
 }
 
-private enum class TileIcon { Live, Find, Message, Files, Media, Power, Finger, Sleep, Restart }
+private enum class TileIcon { Live, Shot, Find, Message, Files, Media, Power, Finger, Sleep, Restart }
+
+/** Battery, network, time on and disk: four small readouts in the status panel. */
+@Composable
+private fun StatsGrid(stats: com.sanezire.remotelock.protocol.LaptopStats) {
+    val low = stats.battery != null && stats.battery < 20 && !stats.charging
+    val battery = when {
+        stats.battery == null -> if (stats.charging) "Plugged in" else "No battery"
+        stats.charging -> "${stats.battery}% ⚡ charging"
+        else -> "${stats.battery}%"
+    }
+    val up = stats.uptimeSeconds
+    val on = when {
+        up >= 86_400 -> "${up / 86_400} d ${up % 86_400 / 3600} h"
+        up >= 3600 -> "${up / 3600} h ${up % 3600 / 60} min"
+        else -> "${up / 60} min"
+    }
+    val disk = stats.diskFree?.let { "%.0f GB free".format(it / 1_073_741_824.0) } ?: "Unknown"
+    val cells = listOf(
+        Triple("BATTERY", battery, low), Triple("NETWORK", stats.network ?: "Unknown", false),
+        Triple("ON FOR", on, false), Triple("DISK", disk, false),
+    )
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        cells.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { (label, value, alert) ->
+                    Column(Modifier.weight(1f).clip(Cut).background(if (alert) Red.copy(alpha = 0.2f) else Color(0x0DFFFFFF))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)) {
+                        Text(label, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, letterSpacing = 1.5.sp,
+                            color = if (alert) RedText else Muted)
+                        Text(value, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = TextMain, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
 
 private data class Tile(val icon: TileIcon, val title: String, val hint: String, val onClick: () -> Unit, val active: Boolean = false)
 
@@ -335,9 +380,13 @@ private fun DrawScope.drawIcon(icon: TileIcon, color: Color) {
         drawArc(color, start, sweep, false, Offset((x - r) * u, (y - r) * u), Size(2 * r * u, 2 * r * u), style = stroke)
     when (icon) {
         TileIcon.Live -> { line(3f, 6f, 16f, 6f, 16f, 18f, 3f, 18f, close = true); line(16f, 10f, 21f, 7f, 21f, 17f, 16f, 14f) }
+        TileIcon.Shot -> {
+            line(3f, 8f, 3f, 4f, 7f, 4f); line(17f, 4f, 21f, 4f, 21f, 8f); line(21f, 16f, 21f, 20f, 17f, 20f); line(7f, 20f, 3f, 20f, 3f, 16f)
+            circle(12f, 12f, 3.5f)
+        }
         TileIcon.Find -> { circle(12f, 12f, 3f); circle(12f, 12f, 8f); line(12f, 2f, 12f, 6f); line(12f, 18f, 12f, 22f); line(2f, 12f, 6f, 12f); line(18f, 12f, 22f, 12f) }
         TileIcon.Message -> line(3f, 5f, 21f, 5f, 21f, 16f, 9f, 16f, 4f, 20f, 4f, 16f, 3f, 16f, close = true)
-        TileIcon.Files -> { line(6f, 3f, 14f, 3f, 18f, 7f, 18f, 21f, 6f, 21f, close = true); line(14f, 3f, 14f, 7f, 18f, 7f); line(12f, 11f, 12f, 17f); line(9f, 14f, 12f, 17f, 15f, 14f) }
+        TileIcon.Files -> { line(3f, 6f, 10f, 6f, 12f, 8f, 21f, 8f, 21f, 19f, 3f, 19f, close = true); line(9f, 12f, 12f, 9f, 15f, 12f); line(9f, 15f, 12f, 18f, 15f, 15f) }
         TileIcon.Media -> { line(9f, 18f, 9f, 6f, 19f, 4f, 19f, 16f); circle(6.5f, 18f, 2.5f); circle(16.5f, 16f, 2.5f) }
         TileIcon.Power -> { line(12f, 3f, 12f, 11f); arc(12f, 13f, 8f, -50f, 280f) }
         TileIcon.Finger -> { arc(12f, 12f, 7f, 180f, 160f); line(10f, 20f, 10f, 12f); arc(12f, 12f, 2f, 180f, 180f); line(14f, 12f, 14f, 19f); line(5f, 12f, 5f, 15f) }

@@ -149,6 +149,14 @@ public sealed class TrayHost : IDisposable
                 Files = _files,
                 Alarm = _alarm,
                 Media = new MediaControl(),
+                LaptopInfo = new LaptopInfo(),
+                Screenshots = new Screenshots(_app.Dispatcher, Store),
+                Folders = new LaptopFolders(new Dictionary<string, string>
+                {
+                    ["downloads"] = _files.Folder,
+                    ["desktop"] = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    ["documents"] = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                }),
                 Power = new PowerControl(_app.Dispatcher, () => Locks.Status, () => LockAppearance.Load(Store).Owner),
             });
             Server.Sessions.Changed += RaiseChanged;

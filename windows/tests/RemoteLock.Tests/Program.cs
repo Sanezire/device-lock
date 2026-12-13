@@ -133,9 +133,21 @@ var screenMessages = new FakeScreenMessages();
 var files = new FakeFiles();
 var alarm = new FakeAlarm();
 var media = new FakeMedia();
+var shots = new FakeShots();
+var shared = Path.Combine(Path.GetTempPath(), "iraac-shared-" + Guid.NewGuid().ToString("N"));
+var outside = Path.Combine(Path.GetTempPath(), "iraac-outside-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(shared, "School"));
+Directory.CreateDirectory(outside);
+File.WriteAllText(Path.Combine(outside, "secret.txt"), "not for the phone");
+var bigFile = new byte[300_000];
+Random.Shared.NextBytes(bigFile);
+File.WriteAllBytes(Path.Combine(shared, "School", "notes.bin"), bigFile);
+File.WriteAllText(Path.Combine(shared, "a.txt"), "hello");
+try { Directory.CreateSymbolicLink(Path.Combine(shared, "escape"), outside); } catch (Exception) { }
+var folders = new LaptopFolders(new Dictionary<string, string> { ["downloads"] = shared });
 await using var server = await RemoteLockServer.StartAsync(new ServerOptions
 {
-    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files, Alarm = alarm, Media = media,
+    Store = store, Locks = locks, Port = 0, Advertise = false, LaptopName = "Test", Calls = calls, Power = power, Photos = photos, ScreenMessages = screenMessages, Files = files, Alarm = alarm, Media = media, LaptopInfo = new FakeInfo(), Screenshots = shots, Folders = folders,
 });
 var phone = new Phone(server);
 
@@ -595,6 +607,63 @@ await Test("media: now playing, play/pause, volume and mute", async () =>
     server.RemoveDevice(id);
 });
 
+Check(folders.Resolve(new FileRequest("downloads", "../" + Path.GetFileName(outside) + "/secret.txt")) is null, "no climbing out");
+Check(folders.Resolve(new FileRequest("downloads", "escape/secret.txt")) is null, "no links out");
+Check(folders.Resolve(new FileRequest("windows", "")) is null, "unknown root");
+Check(folders.Resolve(new FileRequest("downloads", "C:/Windows")) is null, "no drive letters");
+Check(folders.List(new FileRequest("downloads", ""))!.Value.Entries.Select(e => e.Name).SequenceEqual(["School", "a.txt"]), "folders first, links hidden");
+
+await Test("status, screenshot, and files from the laptop", async () =>
+{
+    var token = server.BeginPairing(["127.0.0.1"]).Split("&t=")[1];
+    string id;
+    using (var c = await phone.ConnectAsync())
+    {
+        await phone.SendPair(c, token);
+        id = (await c.Receive()).GetProperty("deviceId").GetString()!;
+    }
+    using var d = await phone.AuthenticateAsync(id);
+    await phone.Request(d, "getStats", 1, null);
+    var stats = (await d.Receive()).GetProperty("stats");
+    Check(stats.GetProperty("battery").GetInt32() == 78 && stats.GetProperty("network").GetString() == "HomeNet", "stats");
+
+    await phone.Request(d, "screenshot", 2, null);
+    var shot = await d.Receive();
+    Check(shot.GetProperty("type").GetString() == "screenshot" && shot.GetProperty("width").GetInt32() == 1920 && shots.Taken == 1, "screenshot");
+    store.SetSetting(SettingKeys.CallEnabled, "off");
+    await phone.Request(d, "screenshot", 3, null);
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean() && shots.Taken == 1, "no screenshot with live view off");
+    store.SetSetting(SettingKeys.CallEnabled, null);
+
+    await phone.Request(d, "listFiles", 4, "{\"root\":\"downloads\",\"path\":\"School\"}");
+    var list = await d.Receive();
+    Check(list.GetProperty("entries")[0].GetProperty("name").GetString() == "notes.bin", "listed");
+    await phone.Request(d, "listFiles", 5, "{\"root\":\"downloads\",\"path\":\"..\"}");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "parent refused");
+
+    await phone.Request(d, "getFile", 6, "{\"root\":\"downloads\",\"path\":\"School/notes.bin\"}");
+    var start = await d.Receive();
+    Check(start.GetProperty("type").GetString() == "fileDown" && start.GetProperty("size").GetInt64() == bigFile.Length, "download starts");
+    var got = new MemoryStream();
+    while (true)
+    {
+        var part = await d.Receive();
+        if (part.GetProperty("type").GetString() == "fileDone")
+        {
+            Check(part.GetProperty("sha256").GetString() == Convert.ToHexStringLower(SHA256.HashData(bigFile)), "checksum");
+            break;
+        }
+        Check(part.GetProperty("offset").GetInt64() == got.Length, "in order");
+        got.Write(Convert.FromBase64String(part.GetProperty("data").GetString()!));
+    }
+    Check(got.ToArray().AsSpan().SequenceEqual(bigFile), "same bytes");
+    await phone.Request(d, "getFile", 7, "{\"root\":\"downloads\",\"path\":\"escape/secret.txt\"}");
+    Check(!(await d.Receive()).GetProperty("ok").GetBoolean(), "link refused");
+    server.RemoveDevice(id);
+    Directory.Delete(shared, true);
+    Directory.Delete(outside, true);
+});
+
 await Test("web pages cannot open the socket", async () =>
 {
     using var socket = phone.NewSocket();
@@ -639,9 +708,15 @@ sealed class Connection(ClientWebSocket socket) : IDisposable
     {
         var buffer = new byte[8192];
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var result = await socket.ReceiveAsync(buffer, timeout.Token);
-        if (result.MessageType == WebSocketMessageType.Close) throw new InvalidOperationException("closed");
-        return JsonDocument.Parse(buffer.AsMemory(0, result.Count)).RootElement.Clone();
+        using var message = new MemoryStream();
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await socket.ReceiveAsync(buffer, timeout.Token);
+            if (result.MessageType == WebSocketMessageType.Close) throw new InvalidOperationException("closed");
+            message.Write(buffer, 0, result.Count);
+        } while (!result.EndOfMessage);
+        return JsonDocument.Parse(message.ToArray()).RootElement.Clone();
     }
 
     public void Dispose() => socket.Dispose();

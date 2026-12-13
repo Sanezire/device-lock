@@ -28,6 +28,9 @@ public sealed record ServerOptions
     public IFileInbox? Files { get; init; }
     public IAlarm? Alarm { get; init; }
     public IMedia? Media { get; init; }
+    public ILaptopInfo? LaptopInfo { get; init; }
+    public IScreenshots? Screenshots { get; init; }
+    public LaptopFolders? Folders { get; init; }
     /// <summary>0 picks a free port.</summary>
     public int Port { get; init; } = Protocol.DefaultPort;
     public string LaptopName { get; init; } = Environment.MachineName;
@@ -126,7 +129,7 @@ public sealed class RemoteLockServer : IAsyncDisposable
             var services = context.RequestServices;
             var session = new ClientSession(socket, options.Store, options.Pairing, options.Locks,
                 services.GetRequiredService<SessionRegistry>(), info, services.GetRequiredService<ISettingsService>(), options.Calls,
-                options.Power, options.Photos, options.ScreenMessages, options.Files, options.Alarm, options.Media, services.GetRequiredService<ILogger<ClientSession>>());
+                options.Power, options.Photos, options.ScreenMessages, options.Files, options.Alarm, options.Media, options.LaptopInfo, options.Screenshots, options.Folders, services.GetRequiredService<ILogger<ClientSession>>());
             var lifetime = services.GetRequiredService<IHostApplicationLifetime>();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, lifetime.ApplicationStopping);

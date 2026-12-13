@@ -14,6 +14,7 @@ public static class ActivityKinds
     public const string Alert = "alert";
     public const string Message = "message";
     public const string File = "file";
+    public const string Screenshot = "screenshot";
 }
 
 /// <summary>What happened to the laptop, newest first, shown on the phone's Activity screen.</summary>

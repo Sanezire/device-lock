@@ -28,6 +28,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -95,6 +97,24 @@ data class UiState(
     val showMedia: Boolean = false,
     val media: com.sanezire.remotelock.protocol.MediaInfo? = null,
     val mediaCover: Pair<String, ByteArray>? = null,
+    /** Battery, network, time on and disk, refreshed every 30 seconds while connected. */
+    val stats: com.sanezire.remotelock.protocol.LaptopStats? = null,
+    /** The screenshot screen is open. */
+    val shot: ShotState? = null,
+    /** 0: send to the laptop, 1: from the laptop. */
+    val filesTab: Int = 0,
+    val remote: RemoteFolder? = null,
+    val downloads: Map<String, DownloadState> = emptyMap(),
+    /** The fingerprint was given for browsing the laptop's files; asked again each time Files is opened. */
+    val remoteAllowed: Boolean = false,
+)
+
+class ShotState(val loading: Boolean, val jpeg: ByteArray? = null, val width: Int = 0, val height: Int = 0, val savedUri: Uri? = null)
+
+/** A folder on the laptop being browsed: one of Downloads, Desktop or Documents, and a path inside it. */
+data class RemoteFolder(
+    val root: String, val path: String, val entries: List<com.sanezire.remotelock.protocol.RemoteFile>? = null,
+    val more: Boolean = false, val error: String? = null,
 )
 
 enum class FileState { Waiting, Sending, Sent, Failed }
@@ -309,6 +329,87 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeNote() = mutable.update { it.copy(showNote = false, message = null) }
 
+    // ---- Laptop status, screenshot, files from the laptop ----
+
+    /** Requests whose failures shouldn't pop up as messages (they're shown where they belong, or retried). */
+    private val quiet = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    @Volatile private var shotSeq = -1L
+    @Volatile private var listSeq = -1L
+    @Volatile private var downloadSeq = -1L
+    private val downloader = Downloader(getApplication()) { d -> mutable.update { it.copy(downloads = it.downloads + (d.key to d)) } }
+
+    private fun send(command: String, body: String?, quietly: Boolean = false, onSeq: (Long) -> Unit = {}) {
+        val target = client
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) { target?.send(command, body) { seq -> if (quietly) quiet.add(seq); onSeq(seq) } }
+            if (sent == null && !quietly) mutable.update { it.copy(message = "Not connected to the laptop.") }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                if (mutable.value.connection == Connection.Online) send("getStats", null, quietly = true)
+                delay(30_000)
+            }
+        }
+        // A fresh reading as soon as the laptop connects.
+        viewModelScope.launch {
+            mutable.map { it.connection }.distinctUntilChanged().collect { if (it == Connection.Online) send("getStats", null, quietly = true) }
+        }
+    }
+
+    fun openScreenshot() {
+        mutable.update { it.copy(shot = ShotState(true), message = null) }
+        send("screenshot", null) { shotSeq = it }
+    }
+
+    fun closeScreenshot() = mutable.update { it.copy(shot = null, message = null) }
+
+    /** Saves it in Pictures › Iraac's Lock (once) and returns where. */
+    suspend fun saveScreenshot(): Uri? {
+        val shot = mutable.value.shot ?: return null
+        shot.savedUri?.let { return it }
+        val jpeg = shot.jpeg ?: return null
+        val uri = withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = getApplication<Application>().contentResolver
+                val name = "Laptop screenshot ${java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())}.jpg"
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/Iraac's Lock")
+                }
+                val created = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
+                resolver.openOutputStream(created)?.use { it.write(jpeg) }
+                created
+            }.getOrNull()
+        }
+        if (uri == null) showMessage("Couldn't save the screenshot.")
+        else mutable.update { s -> s.copy(shot = s.shot?.let { ShotState(false, it.jpeg, it.width, it.height, uri) }, message = "Saved to Pictures › Iraac's Lock.") }
+        return uri
+    }
+
+    fun allowRemote() = mutable.update { it.copy(remoteAllowed = true) }
+
+    fun selectFilesTab(tab: Int) {
+        mutable.update { it.copy(filesTab = tab, message = null) }
+        if (tab == 1 && mutable.value.remote == null) browse("downloads", "")
+    }
+
+    fun browse(root: String, path: String) {
+        mutable.update { it.copy(remote = RemoteFolder(root, path)) }
+        send("listFiles", JSONObject().put("root", root).put("path", path).toString(), quietly = true) { listSeq = it }
+    }
+
+    fun download(file: com.sanezire.remotelock.protocol.RemoteFile) {
+        val r = mutable.value.remote ?: return
+        val path = if (r.path.isEmpty()) file.name else "${r.path}/${file.name}"
+        downloader.begin("${r.root}/$path", file.name)
+        send("getFile", JSONObject().put("root", r.root).put("path", path).toString()) { downloadSeq = it }
+    }
+
     // ---- Find my laptop ----
 
     fun findLaptop() = request("findStart", null)
@@ -365,7 +466,7 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeFiles() = mutable.update {
         // Sending carries on in the background; finished lists are cleared.
-        it.copy(showFiles = false, message = null,
+        it.copy(showFiles = false, message = null, filesTab = 0, remoteAllowed = false,
             outgoing = if (it.sendingFiles) it.outgoing else it.outgoing.filter { f -> f.state != FileState.Sent })
     }
 
@@ -795,9 +896,25 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                         is Event.Photo -> mutable.update { it.copy(photos = it.photos + (event.id to event.jpeg)) }
                         // Something happened on the laptop: an open Activity screen shows it straight away.
                         is Event.ActivityAdded -> if (mutable.value.showActivity) refreshActivity()
+                        is Event.Stats -> mutable.update { it.copy(stats = event.stats) }
+                        is Event.Screenshot -> mutable.update {
+                            if (it.shot == null) it else it.copy(shot = ShotState(false, event.jpeg, event.width, event.height))
+                        }
+                        is Event.FileList -> mutable.update { s ->
+                            val r = s.remote
+                            if (r == null || r.root != event.root || r.path != event.path) s
+                            else s.copy(remote = r.copy(entries = event.entries, more = event.more, error = null))
+                        }
+                        is Event.FileDown -> downloader.started(event.id, event.name, event.size)
+                        is Event.FileDone -> downloader.done(event.id, event.sha256)
+                        is Event.FileData -> {}
                         is Event.Result -> {
+                            if (!event.ok && event.seq == shotSeq) mutable.update { it.copy(shot = it.shot?.let { ShotState(false) }) }
+                            if (!event.ok && event.seq == downloadSeq) downloader.fail(null, event.error ?: "The laptop couldn't send it.")
                             val waiter = waiting.remove(event.seq)
-                            if (waiter != null) waiter.complete(event)
+                            if (quiet.remove(event.seq)) {
+                                if (!event.ok && event.seq == listSeq) mutable.update { s -> s.copy(remote = s.remote?.copy(error = event.error, entries = emptyList())) }
+                            } else if (waiter != null) waiter.complete(event)
                             else {
                                 mutable.update { it.copy(busy = false, message = event.error) }
                                 onCallEvent(event)
@@ -815,7 +932,10 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                             s.copy(media = event.media, mediaCover = cover)
                         }
                         is Event.Alarm -> mutable.update { it.copy(alarmRinging = event.ringing, alarmSince = event.since) }
-                        is Event.FileError -> progress.update { if (it.id == event.id) it.copy(error = event.error) else it }
+                        is Event.FileError -> {
+                            progress.update { if (it.id == event.id) it.copy(error = event.error) else it }
+                            downloader.fail(event.id, event.error)
+                        }
                         is Event.Settings -> mutable.update { it.copy(settings = event.settings) }
                         is Event.CallAnswer, is Event.CallIce, is Event.CallEnded -> onCallEvent(event)
                         is Event.Rejected -> rejected = true
@@ -831,7 +951,8 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             connectionLost()
-            mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false, alarmRinging = false, alarmSince = null) }
+            downloader.fail(null, "Lost the connection to the laptop. Try again.")
+            mutable.update { it.copy(connection = Connection.Offline, status = null, busy = false, alarmRinging = false, alarmSince = null, stats = null) }
             // A call survives the link to the laptop dropping for a few seconds; it reconnects on the next "ready".
             if (mutable.value.call != null) callDropped()
             delay(wait)
@@ -843,7 +964,10 @@ class LockViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun session(host: String, port: Int, fingerprint: String, credential: Credential, handle: (Event) -> Boolean) {
         val events = Channel<Event>(Channel.UNLIMITED)
         val connection = withContext(Dispatchers.IO) {
-            LockClient(host, port, fingerprint, credential, key) { events.trySend(it) }
+            LockClient(host, port, fingerprint, credential, key) {
+                // Pieces of a file from the laptop are written straight away on this thread, not queued.
+                if (it is Event.FileData) downloader.data(it.id, it.offset, it.data) else events.trySend(it)
+            }
         }
         client = connection
         try {

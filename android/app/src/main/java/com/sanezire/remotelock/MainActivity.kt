@@ -25,6 +25,9 @@ import com.sanezire.remotelock.ui.CallScreen
 import com.sanezire.remotelock.ui.NoteScreen
 import com.sanezire.remotelock.ui.FilesScreen
 import com.sanezire.remotelock.ui.MediaScreen
+import com.sanezire.remotelock.ui.ScreenshotScreen
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
@@ -108,6 +111,22 @@ class MainActivity : FragmentActivity() {
                 } else if (state.showActivity && state.laptop != null) {
                     BackHandler(onBack = model::closeActivity)
                     ActivityScreen(state = state, onBack = model::closeActivity, onPhoto = model::viewPhoto)
+                } else if (state.shot != null && state.laptop != null) {
+                    BackHandler(onBack = model::closeScreenshot)
+                    ScreenshotScreen(
+                        state = state,
+                        onBack = model::closeScreenshot,
+                        onAgain = model::openScreenshot,
+                        onSave = { lifecycleScope.launch { model.saveScreenshot() } },
+                        onShare = {
+                            lifecycleScope.launch {
+                                val uri = model.saveScreenshot() ?: return@launch
+                                val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                startActivity(Intent.createChooser(send, "Share screenshot"))
+                            }
+                        },
+                    )
                 } else if (state.showMedia && state.laptop != null) {
                     BackHandler(onBack = model::closeMedia)
                     MediaScreen(
@@ -127,6 +146,12 @@ class MainActivity : FragmentActivity() {
                         onRemove = model::removeFile,
                         onSend = model::sendFiles,
                         onCancel = model::cancelFiles,
+                        onTab = { tab ->
+                            if (tab == 1 && !state.remoteAllowed) confirmIdentity("See the laptop's files") { model.allowRemote(); model.selectFilesTab(1) }
+                            else model.selectFilesTab(tab)
+                        },
+                        onBrowse = model::browse,
+                        onDownload = model::download,
                     )
                 } else if (state.showNote && state.laptop != null) {
                     BackHandler(onBack = model::closeNote)
@@ -160,6 +185,7 @@ class MainActivity : FragmentActivity() {
                         onFind = model::findLaptop,
                         onStopAlarm = model::stopAlarm,
                         onMedia = model::openMedia,
+                        onScreenshot = { confirmIdentity("Take a screenshot") { model.openScreenshot() } },
                     )
                 }
             }

@@ -9,7 +9,7 @@ namespace RemoteLock.Server;
 /// <summary>One phone connection: challenge, then pair or authenticate, then signed commands.</summary>
 public sealed class ClientSession(
     WebSocket socket, IStore store, PairingService pairing, ILockController locks,
-    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, IAlarm? alarm, IMedia? media, ILogger logger) : ICallPeer
+    SessionRegistry registry, ServerInfo info, ISettingsService settings, ICallService? calls, IPowerControl? power, IPhotoStore? photos, IScreenMessages? screenMessages, IFileInbox? files, IAlarm? alarm, IMedia? media, ILaptopInfo? info2, IScreenshots? screenshots, LaptopFolders? folders, ILogger logger) : ICallPeer
 {
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
@@ -19,6 +19,8 @@ public sealed class ClientSession(
     private readonly string _nonce = Base64Url.Encode(RandomNumberGenerator.GetBytes(32));
     private long _lastSeq;
     private IncomingFile? _incoming;
+    private CancellationTokenSource? _outgoing;
+    private string? _outgoingId;
 
     public PairedDevice? Device { get; private set; }
 
@@ -76,6 +78,7 @@ public sealed class ClientSession(
             calls?.Lost(this);
             if (alarm is not null) alarm.Changed -= OnAlarmChanged;
             _incoming?.Dispose();
+            _outgoing?.Cancel();
             registry.Remove(this);
         }
     }
@@ -111,7 +114,8 @@ public sealed class ClientSession(
         ["lock", "unlock", "getSettings", "setSettings", "removePhone", "callStart", "callIce", "callEnd", "callView",
          "getActivity", "showMessage", "clearMessage", "controlStart", "controlStop", "power", "getPhoto", "deletePhoto", "sendMessage",
          "fileStart", "fileEnd", "fileCancel", "findStart", "findStop",
-         "mediaGet", "mediaControl", "mediaVolume"];
+         "mediaGet", "mediaControl", "mediaVolume",
+         "getStats", "screenshot", "listFiles", "getFile", "fileStop"];
 
     private async Task ExecuteAsync(ClientMessage m)
     {
@@ -124,7 +128,7 @@ public sealed class ClientSession(
 
         _lastSeq = m.Seq;
         // The media screen asks every couple of seconds; that would drown the log.
-        if (m.Command != "mediaGet") logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
+        if (m.Command is not ("mediaGet" or "getStats" or "listFiles")) logger.LogInformation("{Command} requested by {Device}", m.Command, Device.Name);
         try
         {
             switch (m.Command)
@@ -270,6 +274,61 @@ public sealed class ClientSession(
                     break;
                 case "findStop":
                     alarm?.Stop();
+                    await SendAsync(new ResultMessage(m.Seq, true, null));
+                    break;
+                case "getStats":
+                    if (info2 is null) await SendAsync(new ResultMessage(m.Seq, false, "This laptop can't report its status."));
+                    else await SendAsync(new StatsMessage(m.Seq, info2.Read()));
+                    break;
+                case "screenshot":
+                    if (screenshots is null) { await SendAsync(new ResultMessage(m.Seq, false, "This laptop can't take screenshots.")); break; }
+                    // Screenshots follow the live view switch: off means the phone can't see the screen at all.
+                    if (store.GetSetting(SettingKeys.CallEnabled) == "off")
+                    {
+                        await SendAsync(new ResultMessage(m.Seq, false, "Live view is turned off on the laptop, so screenshots are too."));
+                        break;
+                    }
+                    var shot = await screenshots.CaptureAsync();
+                    if (shot is null) { await SendAsync(new ResultMessage(m.Seq, false, "The screen couldn't be captured right now.")); break; }
+                    ActivityLog.Record(store, ActivityKinds.Screenshot, "Screenshot taken", Device.Name);
+                    await SendAsync(new ScreenshotMessage(m.Seq, Convert.ToBase64String(shot.Jpeg), shot.Width, shot.Height, DateTimeOffset.UtcNow));
+                    break;
+                case "listFiles":
+                {
+                    var request = m.Body is null ? null : JsonSerializer.Deserialize<FileRequest>(m.Body, Protocol.Json);
+                    var listed = folders?.List(request);
+                    if (listed is null) await SendAsync(new ResultMessage(m.Seq, false, "That folder isn't available."));
+                    else await SendAsync(new FileListMessage(m.Seq, request!.Root!, (request.Path ?? "").Trim('/'), listed.Value.Entries, listed.Value.More));
+                    break;
+                }
+                case "getFile":
+                {
+                    var request = m.Body is null ? null : JsonSerializer.Deserialize<FileRequest>(m.Body, Protocol.Json);
+                    var path = folders?.Resolve(request);
+                    var file = path is null ? null : new FileInfo(path);
+                    if (file is null || !file.Exists) { await SendAsync(new ResultMessage(m.Seq, false, "That file isn't available.")); break; }
+                    if (file.Length > LaptopFolders.MaxBytes) { await SendAsync(new ResultMessage(m.Seq, false, "Files can be up to 500 MB.")); break; }
+                    _outgoing?.Cancel();
+                    var cancel = new CancellationTokenSource();
+                    _outgoing = cancel;
+                    var downloadId = Guid.NewGuid().ToString("N");
+                    _outgoingId = downloadId;
+                    await SendAsync(new FileDownStart(m.Seq, downloadId, file.Name, file.Length));
+                    ActivityLog.Record(store, ActivityKinds.File, "File sent to phone", file.Name);
+                    // In the background, so pings and other commands keep flowing during a long download.
+                    _ = Task.Run(async () =>
+                    {
+                        var sha = await LaptopFolders.StreamAsync(file.FullName,
+                            (offset, buffer, length) => SendAsync(new FileDataMessage(downloadId, offset, Convert.ToBase64String(buffer, 0, length))),
+                            cancel.Token);
+                        if (cancel.IsCancellationRequested) return;
+                        if (sha is null) await SendAsync(new FileErrorMessage(downloadId, "The laptop couldn't read the file."));
+                        else await SendAsync(new FileDoneMessage(downloadId, sha));
+                    }).ContinueWith(t => { if (t.IsFaulted && !cancel.IsCancellationRequested) socket.Abort(); }, TaskScheduler.Default);
+                    break;
+                }
+                case "fileStop":
+                    if (_outgoingId == m.Body) { _outgoing?.Cancel(); _outgoingId = null; }
                     await SendAsync(new ResultMessage(m.Seq, true, null));
                     break;
                 case "mediaGet":
